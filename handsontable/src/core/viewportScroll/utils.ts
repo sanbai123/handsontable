@@ -77,8 +77,6 @@ export function scrollViewportThenWindow(
     } else {
       scrollWindowToCell(element);
     }
-
-    hot.view.noteOwnVerticalScroll();
   });
 
   offsetAfterScroll = readViewportOffset(hot);

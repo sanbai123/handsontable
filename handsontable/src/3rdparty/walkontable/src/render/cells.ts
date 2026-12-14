@@ -5,7 +5,6 @@ import {
 import { SharedOrderView } from '../utils/orderView';
 import { clearAppliedSelection } from '../selection/appliedSelection';
 import { BaseRenderer } from './_base';
-import { isRowPaintSkipped } from './heldRows';
 import {
   A11Y_COLINDEX,
   A11Y_DESCRIBED_BY,
@@ -228,7 +227,7 @@ export class CellsRenderer extends BaseRenderer {
       const sourceRowIndex = this.table.renderedRowToSource(visibleRowIndex);
       const TR = rows!.getRenderedNode(visibleRowIndex);
 
-      if (!TR || isRowPaintSkipped(this.table, visibleRowIndex)) {
+      if (!TR) {
         continue; // eslint-disable-line no-continue
       }
 

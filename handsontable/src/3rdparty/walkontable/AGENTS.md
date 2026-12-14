@@ -2112,229 +2112,57 @@ offered to the host with its own coordinates) and `tests/e2e/incremental-render.
 a scroll down and up, element identity in the master and the frozen-columns clone, equality to a
 full repaint, an open editor across a scroll).
 
-## The row hold: a scroll no input explains keeps the rows before the band
+## The row that holds the focus is never emptied or reused
 
-A screen reader in reading mode moves its own cursor from cell to cell, and the browser scrolls the grid
-to follow it. The grid sees a `scroll` and no input. Row recycling then hands the row element the
-cursor just left to another row, or removes it, and the reader loses its place: it restarts at the top
-of the grid, repeats rows, or goes silent. The rule the engine follows is narrow and it is the whole
-design: **a row element that stands before the reader's cursor is never removed and never given another
-row. Appending rows, and removing rows after the cursor, is safe.** The cursor itself is invisible to
-the page, so the engine works from the band: the cursor is inside it.
-
-Four parts, each in its own module.
-
-**1. Attribution (`overlay/scroll/scrollAttribution.ts`).** `ScrollAttribution` tells a scroll the grid
-can explain from one it cannot. It reads no clock. A scroll is explained when its position equals the
-last position the engine or core wrote (the ledger, `noteEngineWrite()`), while a pointer or a touch is
-held on the grid, while the browser's autoscroll mode may run, or while a gesture is open (a released
-scrollbar, a lifted touch that moved, a key the browser scrolls with itself) until `scrollend` or the
-next input closes it. `bindScrollAttribution()` binds the listeners (`Overlays`), and the verdict is
-taken when the `scroll` event arrives and kept for the draw, because the draw can run after the
-`scrollend`.
-
-- **Every writer of the vertical scroll position notes its write, or its scroll starts a hold.** Inside
-  the engine that is `Overlays#noteOwnVerticalScroll()` (the top and bottom overlays' `setScrollPosition`,
-  the scrollbar proxies, the sticky-scroll release). Core and plugins go through
-  `TableView#noteOwnVerticalScroll()`, never through `_wt`: `scrollViewportThenWindow()`
-  (`core/viewportScroll/utils.ts`), the FreezeBar wheel handler, and the FormulaBuilder auto-scroll
-  target, whose `scrollTop` setter notes each step. A new `scrollTop` write on the axis owner that skips
-  the note behaves like a reader: the rows that leave stay as husks until the next explained scroll.
-- **A forwarded clone scroll carries the attribution of its origin.** With row headers the row header
-  cells are elements of the inline-start clone (the master's rows own them through `aria-owns`), so a
-  reader's cursor on a row header makes the browser scroll the clone holder, not the master. `NativeScrollInput#onCloneScroll` puts the holder back and
-  moves the axis owner by the same distance. That write goes through
-  `Overlays#forwardVerticalScroll(delta, originAttributed)` and `noteForwardedWrite()`, never through
-  `scrollVertically()`: an engine note there called the reader's scroll the engine's own, so a stop
-  on a row header started no hold and released a running one. The verdict of the origin comes from
-  `ScrollAttribution#classifySourceScroll(holder, position)`: explained while an input state is open
-  (a touch pan or a held pointer over a frozen header, a key the browser scrolls with), or when the
-  position equals what the grid wrote on that holder itself. That second ledger is per container
-  (`noteSourceWrite()`), filled by `NativeScrollInput#noteOwnCloneScrolls()` from
-  `Overlays#noteOwnVerticalScroll()`: core's own `scrollIntoView()` on a frozen or header cell can
-  move a clone holder, and core notes it right after. A wheel over a clone does not scroll the
-  holder (`#onCloneWheel` cancels it and calls `scrollVertically()`), so it keeps the engine note.
-  Both inline holders (`inline_start`, `inline_end`) forward through this one listener; the top and
-  bottom holders scroll sideways only, and the corners are not scroll containers. The horizontal
-  axis has no hold and forwards as before. A new forwarder of a vertical scroll passes the verdict
-  of what it forwards; it never writes `true`.
-- **Do not add a timer, a debounce or a "recent input" window.** A reader's key press reaches the page
-  as nothing at all, and a real wheel in a window-scrolled grid as nothing but the scroll, so any window
-  is wrong in one direction. The ledger and the input states with a start and an end event are exact.
-
-**2. The hold (`viewport/rowBandHold.ts`, driven from `table/drawCycle.ts`).** `RowBandHold#beginDraw()`
-runs at the start of each master draw. A scroll that moved the grid and is not explained starts a hold;
-an explained scroll, a change of the host's `renderEpoch` or of the row count, a grid that may not hold
-(`renderAllRows`, a window-scrolled axis), and a computed band that does not touch the rows the TBODY
-holds (a jump) end it. While it lasts, `resolveBand()` widens the band the draw computed by
-`ROW_BAND_HOLD_MARGIN` rows on each side, but only over rows the TBODY already holds, so the margin
-adds no element. The rows behind the cursor keep their cells for that distance, which is what lets the
-reader step back without a scroll. The draw that ends a hold removes every husk at once (the release
-draw) and the TBODY is the plain band again.
-
-**3. Husks (`render/rows.ts`, `render/heldRows.ts`, `render/huskBoxes.ts`).** During a hold
-`RowsRenderer` recycles nothing:
-
-- A row that leaves the filled band at its **leading** edge (a lower index) keeps its `tr`: the same
-  element, with `role`, `aria-rowindex`, the class `htHeldRow` and its height written inline, and no
-  cells. That is a husk. Its order views are dropped (`orderViews`), so it costs one element.
-- A row that leaves at the **trailing** edge is removed, as on any draw.
-- A band that moves back over husks fills them again in the same elements (`planHeldRows()` decides
-  which rows are filled; the element is taken out of its box first, then given cells).
-- Rows the band reaches for the first time are appended.
-
-Husks stand in boxes, because a TBODY with tens of thousands of row children makes every style and
-layout pass of a band step visit them all. The structure is
-`tr.htHuskRun > td > div.htHuskGroup > div.htHuskChunk > table.htHuskTable > tbody > tr.htHeldRow`,
-every wrapper `role="presentation"`, so the accessibility tree still shows the husk as a row of the
-grid, in row order. A chunk holds up to 500 rows and a group up to 50 chunks (`HUSK_BOX_SIZES`); both
-boxes carry an explicit height and `contain: strict`, so the browser lays out and paints a box only
-when that box changes. Rules that were each a measured defect:
-
-- **Only a row with no cells is moved into a box, and a refill moves it out before it gets cells.**
-  Moving a filled row re-parents its cells in the accessibility tree.
-- **A run is split around a filled row.** The focused row (below) stays in flow, so the husks before
-  and after it are two runs (`HuskBoxes` splits the chunk and the group at that row).
-- **No `content-visibility`, no `display: block` on a row, no cap on the number of husks.** The first
-  two take the rows out of the accessibility tree or out of the table's row model; a cap removes a row
-  before the cursor, which is the fault the hold exists to prevent. The hold keeps every husk until it
-  ends.
-- **A husk of the inline-start clone keeps its row header cells** (below). Their inner `.relative`
-  wrapper is `position: static` inside a husk: a positioned box is a paint layer, and the browser
-  visits every paint layer of the scroll container on each scroll frame.
-- **The box sizes have a test-only override** (`RowBandHold#huskBoxSizes`, set before the first hold;
-  the `grid.html` fixture reads `huskChunkRows` and `huskGroupChunks` from the query), so a test reaches
-  the edge of a chunk and of a group with a few rows. Production code never changes them.
-
-**4. The row that holds the focus is never emptied or reused (`render/persistedRow.ts`).** A reader
-that follows the browser focus reads the focused cell again when its content changes. So the row
-element of the focused cell keeps its cells whatever the band does, in a hold and outside one
-(`TableRenderer#keepsFocusedRow`, on for the master and the inline-start clone):
+A reader that follows the browser focus reads the focused cell again when its content changes. So the
+row element of the focused cell keeps its cells whatever the band does (`render/persistedRow.ts`,
+`TableRenderer#keepsFocusedRow`, on for the master and the inline-start clone):
 
 - inside the band it is an ordinary row, and every other element moves around it;
-- before the band during a hold it stays in flow at its place, filled, with `htHeldRow`;
-- outside the band otherwise (after it during a hold, on either side outside a hold) it is a
-  **persisted row**: the same element, the first or last child of the TBODY, with `htPersistedRow`,
-  which takes it out of the table's flow (`planKeptRow()`).
+- outside the band, on either side, it is a **persisted row**: the same element, the first or last
+  child of the TBODY, with `htPersistedRow`, which takes it out of the table's flow (`planKeptRow()`).
 
 It is released on the first render after the focus left it, never from a `focusout` listener: the
 accessibility pass names its cells in `aria-owns` until the next pass runs, and a row removed between
 two passes would leave an id that names nothing.
 
-### The hold and the one-tree row model
+### The kept row and the one-tree row model
 
 Whenever a column stands between the frozen ones, the grid row (`role="row"`, `aria-rowindex`) is the
 `tr` of the master, the inline-start clone's `tr` of the same row is `role="presentation"`, and the
 master row lists the clone's row headers and frozen cells before its own in `aria-owns` (see "A painted
 element's accessibility attributes are reconciled"). The inline-start clone leads only when every column
-is frozen at the start. The hold keeps that model:
+is frozen at the start. The kept row keeps that model:
 
-- **The master decides, the inline-start clone mirrors.** `createCalculatorsThroughRowHold()` resolves
-  the hold for the master; `mirrorMasterRowHold()` hands the clone the master's held range
-  (`HeldRowsMirror`: `start` and `count`) so both tables hold the same rows, husk for husk. The clone
-  never classifies a scroll itself.
-- **The husk that readers see is the grid row.** The master's husk is the `role="row"` element: its
-  cells are removed, not kept and not reused. The clone's husk of the same row is a
-  `role="presentation"` `tr` that keeps its `th` and loses its frozen `td`s, and the master's husk lists
-  that `th` in `aria-owns`, so a husk row still has its `rowheader`. Without row headers the master's
-  husk has no list and no cells. When the clone leads (every column frozen at the start), the clone's
-  husk is the `role="row"` element with its own `th`, and no husk has a list.
-- **`reconcileAriaTree` stays the only writer of `aria-owns` and `aria-hidden`.** The renderer reports,
-  it does not write: `Table#takeEmptiedRows()` hands the pass the rows that became husks since the last
-  pass, with their grid rows, and the pass drops what they owned and gives the leading table's husk the
-  cells the other husks keep (`joinEmptiedRows`, which finds a husk emptied on an earlier pass through
-  `Table#getHuskRow()`); a husk is joined once, when it is emptied, and is not among the rows a later
-  pass walks; `Table#getTreeRows()` hands it the body rows with their
-  grid rows when the TBODY holds more than the band (husk runs, a kept row), because the pass otherwise
-  maps `tbody.children[i]` to `rowFilter.renderedToSource(i)`. A second writer in the renderer would
-  race the pass and leave an id that names a removed cell.
+- **`reconcileAriaTree` stays the only writer of `aria-owns` and `aria-hidden`.** `Table#getTreeRows()`
+  hands it the body rows with their grid rows when the TBODY holds more than the band (a kept row),
+  because the pass otherwise maps `tbody.children[i]` to `rowFilter.renderedToSource(i)`. A second
+  writer in the renderer would race the pass and leave an id that names a removed cell.
 - **The kept row is kept grid-wide.** The focus is in one table, the grid row spans two. The draw cycle
   tells each table the source row that holds the focus in the other one
   (`TableRenderer#setFocusedRowKeeping(keeps, partnerFocusedRow)`, read from
   `RowsRenderer#getFocusedSourceRow()`), and each keeps its own row for that index exactly as if it
   held the focus. So the clone row whose row header the focused master row owns stays whole, and a
-  focused row header keeps the master row that owns it. Without it the grid row of the focused cell is a husk
-  that owns nothing, and the focused cell falls out of its row.
-- **Not covered: the inline-end clone (`fixedColumnsEnd`).** It neither holds nor keeps a row; during a
-  hold it repaints its cells in place and has no element for a kept row outside the band, so that row's
-  end cells leave the tree until the row is rendered again.
+  focused row header keeps the master row that owns it.
+- **Not covered: the inline-end clone (`fixedColumnsEnd`).** It keeps no row; it has no element for a
+  kept row outside the band, so that row's end cells leave the tree until the row is rendered again.
 
-### What a husk changes for everything else
+### What a kept row changes for everything else
 
-- **No selector may count rows.** The band's first and last row are no longer the TBODY's first and
+- **No selector may count rows.** The band's first and last row are not always the TBODY's first and
   last child, and a pseudo-class of the `nth` family (`:nth-child()`, `:nth-child(1 of …)`,
   `:first-of-type`) makes the browser restyle every sibling row on each insert or removal, in proportion
   to the rows the body holds. The renderer stamps `htBandFirstRow` and `htBandLastRow` when the first or
   last child is not a band row, and the stylesheets match
-  `tr:first-child:where(:not(.htPersistedRow, .htHeldRow, .htHuskRun))` or `tr.htBandFirstRow`. A new
-  first-row or last-row rule in any stylesheet takes that pair.
-- **The spreader is placed with insets while its table holds rows outside the band.** The husks are in
-  flow above the band, so the spreader starts at the first held row and not at the band
-  (`setSpreaderInsetMode()`, offset minus `Table#getHeldLeadingHeight()`); a transform there would
-  leave the scroll height short by the held rows. `getSpreaderOffset()` reads zero in that mode, so a
-  reader that needs where the spreader is takes `getSpreaderPlacement()`
-  (`Overlay#getRelativeCellPosition`, the sticky-scroll activation), and `BaseEditor#getEditedCellRect`
-  adds the held leading height. Outside a hold nothing changes: the transform stays, and so does the
-  layout-shift property it exists for.
+  `tr:first-child:where(:not(.htPersistedRow))` or `tr.htBandFirstRow`. A new first-row or last-row rule
+  in any stylesheet takes that pair.
 - **A band row is found through `Table#getBandRow(renderedIndex)` and counted with
   `getBandRowsCount()`, never through `TBODY.childNodes[i]` or `childElementCount`.** `getCell`, `getRow`,
-  the oversized-row walks and the render-size probe do. `markOversizedRows` takes
-  `getHeldRowsHeight()` off the TBODY height in its uniform fast path.
-- **A husk's height is the height its row had when it left the band**, written inline, and the boxes
-  add up from it, so the scroll height and every row's position are the same as with no hold.
+  the oversized-row walks and the render-size probe do.
 
-### Cost
-
-The hold has no cap, so know what grows with the number of husks and what does not (headless Chromium,
-40,000 rows by 10 columns with row headers, the browser's accessibility engine on):
-
-- **Flat: the layout and style of a band step**, because a step touches one chunk.
-- **Flat: the engine's own script.** A step runs the same script time at 500 and at 20,000 husks.
-- **Grows: the browser's own accessibility work**, about 25 ms per 1,000 husks in a task that runs
-  after about one step in ten. It does not exist with the accessibility engine off, and the engine is
-  on exactly when a reader is. The cause is the move of a row into a box, not the number of nodes:
-  Chromium keeps each presentational table element of a box (`tr`, `td`, `table`, `tbody`) in its
-  accessibility tree as an ignored node, so a husk that enters a box gets another parent there. The
-  serializer then writes again every node under the nearest node the old and the new parent share,
-  and that node is the TBODY, which holds every husk. Two structures that look like fixes are not:
-  - Boxes made of `div` elements only (a presentational `div` is left out of that tree, so the husk
-    keeps the TBODY as its parent). The serialization becomes flat, but the TBODY then has every husk
-    as a direct child in that tree, and the browser rebuilds that list on each step: the long task
-    stays as long.
-  - Moving older boxes out of the TBODY. That is a change of parent too, for every husk in the box.
-
-  The cost is flat only when a row is created under a node of that tree that holds a bounded number
-  of rows and its box stands under the same node: a section of its own for each chunk of rows (one
-  TBODY per chunk). That changes where the rows of the band live, so it is a change of the renderer's
-  model and of what a reader sees as row groups, and it needs a reader run.
-- **Grows: memory and DOM nodes.** A husk is one `tr` in the master and, with row headers, one `tr`
-  with its `th` in the clone: about 6 nodes and about 27 kB of renderer memory per held row with the
-  accessibility engine off. About 8 kB of it is live objects (5 kB of that are the layout objects of
-  the husk rows, which the accessibility tree needs: a row without a box is no row for a reader). About
-  11 kB is free space in the browser's garbage-collected heap that it cannot give back: each step
-  creates the cells of the entering rows next to the rows that stay, the cells die when the row
-  becomes a husk, and a page with one live husk on it stays committed. The release gives the heap
-  back: after it the node count and the live sizes are those of a grid that never held, and what
-  stays above that (about 10 MB after 5,000 husks) is space the allocators keep committed.
-- **Grows: the release draw**, about 8 ms per 1,000 husks, once. It is the browser's removal of the
-  husk nodes; the engine removes one run per table.
-
-Keep the flat part flat: a new per-draw walk over `held.rows`, or a style rule that makes the browser
-visit every husk, turns a constant step into a linear one, and only a count shows it. **A selector
-query on the TBODY is such a walk.** `TBODY.querySelector()` visits every descendant, also for a
-selector that names direct children only (`:scope > tr > td[rowspan]`), and during a hold the
-descendants are the husks: the one query of the ARIA pass cost 2.4 ms per step at 20,000 husks. A check that must
-look at the cells of the body asks the rows that hold cells (`getTreeRows()`, `null` outside a hold)
-one by one, as `drawsSpanningCell()` (`overlay/ariaCells.ts`) and `rendersMergedCells()`
-(`table/drawCycle.ts`) do.
-
-Pinned by `test/unit/overlay/scrollAttribution.unit.ts`, `test/unit/overlay/cloneScrollAttribution.unit.ts`
-(a clone holder's scroll forwarded with its origin's verdict), `test/unit/viewport/rowBandHold.unit.ts`,
-`test/unit/renderer/heldRows.unit.ts`, `huskBoxes.unit.ts`, `persistedRow.unit.ts`,
-`focusedRowKeeping.unit.ts`, `mirroredRowHold.unit.ts` and `bandEdgeMarks.unit.ts`, the tree-rows cases
-of `test/unit/overlay/ariaCells.unit.ts`, and the reader scenarios `virtualization-reading`,
-`virtualization-reading-long`, `virtualization-reading-boxes` and `virtualization-reading-sentinel`
-(`tests/screenreader/scenarios/`), which are the only proof that a reader keeps its place: no headless check can stand in for them.
+Pinned by `test/unit/renderer/persistedRow.unit.ts`, `focusedRowKeeping.unit.ts` and
+`bandEdgeMarks.unit.ts`, the tree-rows cases of `test/unit/overlay/ariaCells.unit.ts`, and
+`tests/e2e/focused-row-kept.spec.ts`.
 
 ## A painted element's accessibility attributes are reconciled, never stripped and rewritten
 
@@ -2431,11 +2259,9 @@ of the `scroll-down` performance scenario by about 13% (DEV-4105):
     remove the attribute and set it again in the same step (`writeOwned(…, rewrite)`). No observer, no
     timer, and nothing per cell: a draw that inserts nothing records nothing and writes nothing. **The sites
     that report:** `OrderView#start()` and `#render()` (every row added to a section and every cell added to
-    or replaced in a row, head rows included), and in `render/rows.ts` the rows a hold grows by
-    (`#growHeldRows`), the rows a changed band adds (`#addRows`), the rows a scroll step rotates through the
+    or replaced in a row, head rows included), and in `render/rows.ts` the rows a changed band adds (`#addRows`), the rows a scroll step rotates through the
     fragment (the rows that stay in place are not moved and are not reported), and the two rows the focused
-    row swap moves; in `render/huskBoxes.ts` a husk put into a chunk and a row put back into the TBODY.
-    `joinEmptiedRows` always writes a husk's list again, because a husk was just moved into a box. A move
+    row swap moves. A move
     above the row level reports too: `OverlayRail#pin()` and `#release()` record every row of the clone
     (`noteAttachedRows()`, one walk of the clone's rows) when they really move it into or out of its rail,
     through `#moveClone`. A height set on a window-scrolled grid, or removed again, moves the `top`,
@@ -2448,9 +2274,7 @@ of the `scroll-down` performance scenario by about 13% (DEV-4105):
     factory (`Overlay#makeClone` and `#insertClone` run once, in the overlay's constructor, with an empty
     table, and never move the master), the wrappers `table/domScaffold.ts` builds around a table at
     construction, the measuring probes (`masterTable.ts`, `rootWidthBound.ts`), and the scrollbar proxies
-    and the clearance filler, which hold no table row; the box splits and merges of `HuskBoxes` (`#splitAfter`, `#moveRowsAfter`,
-    the tail run), which move husks the pass does not walk, so a husk's list is not written again after a
-    split; a row a hold adopts back (`#adoptPersistedRow`); and anything outside the renderers that moves a
+    and the clearance filler, which hold no table row; and anything outside the renderers that moves a
     row or a cell (a cell renderer, a plugin). A new insert of a row or a cell in a renderer calls
     `noteAttached()`, and a new move of a clone or of any ancestor of table rows calls `noteAttachedRows()`.
     Pinned by `test/unit/utils/attachedRows.unit.ts`, the "rows of a clone it moves" block of

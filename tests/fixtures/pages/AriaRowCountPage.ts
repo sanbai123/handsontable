@@ -8,7 +8,6 @@ import { GridPage } from './GridPage';
 export interface RowCountState {
   rowCount: number | null;
   rowIndexes: number[];
-  heldRowIndexes: number[];
 }
 
 /**
@@ -76,8 +75,7 @@ export class AriaRowCountPage extends GridPage {
   }
 
   /**
-   * Reads the root's `aria-rowcount` and the `aria-rowindex` of every row of the grid's tree, with the
-   * indexes of the rows a row hold keeps without cells (husks) listed apart as well.
+   * Reads the root's `aria-rowcount` and the `aria-rowindex` of every row of the grid's tree.
    *
    * @returns The state.
    */
@@ -91,7 +89,6 @@ export class AriaRowCountPage extends GridPage {
       return {
         rowCount: count === null ? null : Number(count),
         rowIndexes: rows.map(indexOf),
-        heldRowIndexes: rows.filter(row => row.classList.contains('htHeldRow')).map(indexOf),
       };
     });
   }
@@ -107,18 +104,6 @@ export class AriaRowCountPage extends GridPage {
       rowCount,
       rowIndexes: Array.from({ length: rowCount }, (_, index) => index + 1),
     });
-  }
-
-  /**
-   * Scrolls the rows the way a screen reader's cursor does: a write to the scroll position that no input
-   * and no grid API explains.
-   *
-   * @param distance The distance to scroll by, in pixels.
-   */
-  async scrollRowsWithoutInput(distance: number): Promise<void> {
-    await this.grid.evaluate((container, by) => {
-      (container.querySelector('.ht_master .wtHolder') as HTMLElement).scrollTop += by;
-    }, distance);
   }
 
   /**

@@ -258,11 +258,9 @@ describe('HandsontableAdapter host delegation', () => {
     expect(adapter.getScrollHolder()).toBe(holder);
   });
 
-  it('auto-scrolls the scroll holder when it owns both axes, and tells the view of each vertical step', () => {
+  it('auto-scrolls the scroll holder when it owns both axes', () => {
     const holder = document.createElement('div');
-    const scrollTopAtNote: number[] = [];
     const view = {
-      noteOwnVerticalScroll: jest.fn(() => scrollTopAtNote.push(holder.scrollTop)),
       _wt: {
         wtOverlays: {
           topOverlay: { mainTableScrollableElement: holder },
@@ -272,38 +270,12 @@ describe('HandsontableAdapter host delegation', () => {
     };
     const { adapter } = makeMappedAdapter({ view } as Parameters<typeof makeMappedAdapter>[0]);
 
-    jest.spyOn(holder, 'getBoundingClientRect').mockReturnValue({
-      left: 20, top: 40, right: 320, bottom: 240,
-    } as DOMRect);
-    jest.spyOn(holder, 'clientWidth', 'get').mockReturnValue(300);
-    jest.spyOn(holder, 'clientHeight', 'get').mockReturnValue(200);
-
-    const target = adapter.getAutoScrollTarget() as NonNullable<ReturnType<typeof adapter.getAutoScrollTarget>>;
-
-    expect(target).not.toBe(holder);
-    expect(target.getBoundingClientRect()).toEqual({ left: 20, top: 40, right: 320, bottom: 240 });
-    expect([target.clientLeft, target.clientTop, target.clientWidth, target.clientHeight]).toEqual([0, 0, 300, 200]);
-
-    target.scrollLeft = 12;
-
-    expect(holder.scrollLeft).toBe(12);
-    expect(target.scrollLeft).toBe(12);
-    expect(view.noteOwnVerticalScroll).not.toHaveBeenCalled();
-
-    target.scrollTop = 24;
-    target.scrollTop = 48;
-
-    expect(holder.scrollTop).toBe(48);
-    expect(target.scrollTop).toBe(48);
-    expect(scrollTopAtNote).toEqual([24, 48]);
-
-    jest.restoreAllMocks();
+    expect(adapter.getAutoScrollTarget()).toBe(holder);
   });
 
   it('auto-scrolls the window\'s viewport vertically and the holder horizontally when they split the axes', () => {
     const holder = document.createElement('div');
     const view = {
-      noteOwnVerticalScroll: jest.fn(),
       _wt: {
         wtOverlays: {
           topOverlay: { mainTableScrollableElement: window },
@@ -331,16 +303,12 @@ describe('HandsontableAdapter host delegation', () => {
 
     scroller.scrollTop = 0;
     holder.scrollLeft = 0;
-    (target as NonNullable<typeof target>).scrollLeft = 12;
-
-    expect(view.noteOwnVerticalScroll).not.toHaveBeenCalled();
-
     (target as NonNullable<typeof target>).scrollTop = 24;
+    (target as NonNullable<typeof target>).scrollLeft = 12;
 
     expect(scroller.scrollTop).toBe(24);
     expect(holder.scrollLeft).toBe(12);
     expect(scroller.scrollLeft).toBe(0);
-    expect(view.noteOwnVerticalScroll).toHaveBeenCalled();
 
     scroller.scrollTop = 0;
     jest.restoreAllMocks();
@@ -348,7 +316,6 @@ describe('HandsontableAdapter host delegation', () => {
 
   it('auto-scrolls the window\'s viewport when the window scrolls both axes', () => {
     const view = {
-      noteOwnVerticalScroll: jest.fn(),
       _wt: {
         wtOverlays: {
           topOverlay: { mainTableScrollableElement: window },
@@ -377,13 +344,9 @@ describe('HandsontableAdapter host delegation', () => {
 
     scroller.scrollTop = 0;
     scroller.scrollLeft = 0;
+    (target as NonNullable<typeof target>).scrollTop = 24;
     (target as NonNullable<typeof target>).scrollLeft = 12;
 
-    expect(view.noteOwnVerticalScroll).not.toHaveBeenCalled();
-
-    (target as NonNullable<typeof target>).scrollTop = 24;
-
-    expect(view.noteOwnVerticalScroll).toHaveBeenCalledTimes(1);
     expect(scroller.scrollTop).toBe(24);
     expect(scroller.scrollLeft).toBe(12);
     expect(target?.scrollTop).toBe(24);

@@ -1,5 +1,5 @@
 import { test, expect, THEMES_TAG, CROSS_BROWSER_TAG } from '../fixtures/test';
-import { RowHoldPage, type RowHoldVariant } from '../fixtures/pages/RowHoldPage';
+import { FocusedRowKeptPage, type FocusedRowKeptVariant } from '../fixtures/pages/FocusedRowKeptPage';
 
 /**
  * The row of the focused cell is never given to another row.
@@ -11,17 +11,17 @@ import { RowHoldPage, type RowHoldVariant } from '../fixtures/pages/RowHoldPage'
  * the row is drawn in its place again, in that element, when the viewport comes back.
  */
 
-const LAYOUTS: { variant: RowHoldVariant; title: string; rowHeader: boolean }[] = [
+const LAYOUTS: { variant: FocusedRowKeptVariant; title: string; rowHeader: boolean }[] = [
   { variant: 'row-headers', title: 'with row headers', rowHeader: true },
   { variant: 'no-row-headers', title: 'without row headers', rowHeader: false },
   { variant: 'fixed-columns-start', title: 'with frozen columns', rowHeader: true },
 ];
 
 test.describe('The row of the focused cell is kept', { tag: [THEMES_TAG, CROSS_BROWSER_TAG] }, () => {
-  let grid: RowHoldPage;
+  let grid: FocusedRowKeptPage;
 
   test.beforeEach(async({ page, theme, bundle }) => {
-    grid = new RowHoldPage(page, theme, bundle);
+    grid = new FocusedRowKeptPage(page, theme, bundle);
   });
 
   for (const { variant, title, rowHeader } of LAYOUTS) {
@@ -46,7 +46,6 @@ test.describe('The row of the focused cell is kept', { tag: [THEMES_TAG, CROSS_B
         hittable: false,
         inViewport: false,
       });
-      expect(await grid.holdActive(), 'a wheel starts no hold').toBe(false);
 
       await expect(grid.grid.getByRole('gridcell', { name: 'r2c3', exact: true }),
         'the kept cell is in the accessibility tree once').toHaveCount(1);
@@ -63,7 +62,7 @@ test.describe('The row of the focused cell is kept', { tag: [THEMES_TAG, CROSS_B
         .toBe(away.treeRows.length);
       expect(away.treeRows.filter(row => row.index === 4).map(row => row.cells > 0),
         'the kept row is one row of the tree, with its cells').toEqual([true]);
-      expect(Object.keys(away.cells).filter(id => id.startsWith('cell-2-')),
+      expect(away.cellsInView.filter(id => id.startsWith('cell-2-')),
         'no cell of the kept row reaches into the viewport').toEqual([]);
 
       await grid.wheelToTop();
@@ -95,7 +94,7 @@ test.describe('The row of the focused cell is kept', { tag: [THEMES_TAG, CROSS_B
 
     await expect(grid.cell(3, 3)).toBeFocused();
     await expect(grid.cell(3, 3)).toBeInViewport();
-    await expect.poll(async() => (await grid.selectionState()).highlight).toEqual([3, 3]);
+    await expect.poll(() => grid.highlight()).toEqual([3, 3]);
     await expect.poll(async() => (await grid.snapshot()).persistedRows, {
       message: 'the row the focus left to go back to the rendered rows',
     }).toBe(0);
@@ -124,23 +123,20 @@ test.describe('The row of the focused cell is kept', { tag: [THEMES_TAG, CROSS_B
     }, { message: 'the row the focus left to leave the DOM' }).toEqual({ persistedRows: 0, rowTwoInTree: 0 });
   });
 
-  test('a script scroll keeps the focused row in its place among the held rows, with its cells', async() => {
+  test('a script scroll keeps the focused row out of the rendered rows, with its cells', async() => {
     await grid.goto('row-headers');
     await grid.cell(2, 3).click();
     await expect(grid.cell(2, 3)).toBeFocused();
     await grid.markFocusedCell();
-    await grid.scrollByScript('scrollTop', 10);
-    await expect.poll(() => grid.holdActive()).toBe(true);
+    await grid.scrollByScript(3000);
+
+    await expect.poll(() => grid.focusState()).toMatchObject({
+      focused: 'cell-2-3', sameElement: true, sameRow: true, persisted: true, inViewport: false,
+    });
 
     const snapshot = await grid.snapshot();
-    const state = await grid.focusState();
-    const held = snapshot.treeRows.filter(row => row.held);
 
-    expect(state).toMatchObject({ focused: 'cell-2-3', sameElement: true, sameRow: true, inViewport: false });
-    expect(held.map(row => row.index), 'the focused row is one of the held rows, in index order')
-      .toEqual(held.map((_, position) => held[0].index + position));
-    expect(held.filter(row => row.cells > 0).map(row => row.index), 'only the focused row keeps its cells')
-      .toEqual([4]);
+    expect(snapshot.treeRows.filter(row => row.index === 4).map(row => row.cells > 0)).toEqual([true]);
     await expect(grid.grid.getByRole('gridcell', { name: 'r2c3', exact: true })).toHaveCount(1);
   });
 });

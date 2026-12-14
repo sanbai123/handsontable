@@ -17,7 +17,7 @@ import {
   CLONE_BOTTOM,
 } from '../constants';
 import { throwWithCause } from '../../../../../helpers/errors';
-import { setSpreaderInsetMode, setSpreaderOffset } from '../spreaderOffset';
+import { setSpreaderOffset } from '../spreaderOffset';
 
 /**
  * @class BottomOverlay
@@ -208,10 +208,6 @@ export class BottomOverlay extends Overlay {
     if (pos !== oldScrollPosition) {
       setScrollPosition(pos);
       result = oldScrollPosition !== getScrollPosition();
-    }
-
-    if (result) {
-      this.deps.getWtOverlays().noteOwnVerticalScroll();
     }
 
     return result;
@@ -417,15 +413,8 @@ export class BottomOverlay extends Overlay {
     // the offset is only recorded then, and the transform returns on release.
     const suspended = this.deps.getWtOverlays().isStickyScrollActive();
 
-    setSpreaderInsetMode(this.spreader, this.deps.getWtTable().getHeldRowsHeight() > 0, suspended);
-
     if (typeof rowsRenderCalculator?.startPosition === 'number') {
-      setSpreaderOffset(
-        this.spreader,
-        'y',
-        rowsRenderCalculator.startPosition - this.deps.getWtTable().getHeldLeadingHeight(),
-        suspended,
-      );
+      setSpreaderOffset(this.spreader, 'y', rowsRenderCalculator.startPosition, suspended);
 
     } else if (total === 0 || rowsRenderCalculator === null) {
       // 0 rows, or nothing rendered yet — a `null` calculator is the drawn-but-never-rendered state

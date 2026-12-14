@@ -116,24 +116,4 @@ test.describe('the row count the grid states', () => {
     expect(rowIndexes.length).toBeLessThan(100);
     expect(rowIndexes).toEqual([...new Set(rowIndexes)].sort((a, b) => a - b));
   });
-
-  test('a row hold keeps the count, and the rows it keeps without cells keep their indexes', async() => {
-    await grid.configure({ height: 200 }, 1000);
-    await expect.poll(async() => (await grid.state()).rowCount).toBe(1001);
-
-    const before = await grid.state();
-
-    await expect(async() => {
-      await grid.scrollRowsWithoutInput(60);
-      expect((await grid.state()).heldRowIndexes.length).toBeGreaterThan(0);
-    }).toPass();
-
-    const held = await grid.state();
-
-    expect(held.rowCount).toBe(1001);
-    expect(held.rowIndexes).toEqual([...new Set(held.rowIndexes)].sort((a, b) => a - b));
-    expect(held.rowIndexes.slice(0, before.rowIndexes.length)).toEqual(before.rowIndexes);
-    expect(held.heldRowIndexes[0]).toBe(2);
-    expect(Math.max(...held.rowIndexes)).toBeLessThanOrEqual(1001);
-  });
 });

@@ -345,12 +345,6 @@ class Table {
       return 0;
     }
 
-    const heldBand = this.tableRenderer.getHeldBand();
-
-    if (heldBand !== null) {
-      return heldBand.filledEnd - heldBand.filledStart + 1;
-    }
-
     return this.TBODY.childNodes.length - (this.tableRenderer.getPersistedRow() === null ? 0 : 1);
   }
 
@@ -376,48 +370,6 @@ class Table {
   }
 
   /**
-   * Returns the rows that lost their cells since the last call (`RowsRenderer#takeEmptiedRows`).
-   *
-   * @returns {Array<{ row: HTMLElement, gridRow: number }>}
-   */
-  takeEmptiedRows(): Array<{ row: HTMLElement, gridRow: number }> {
-    return this.tableRenderer.takeEmptiedRows();
-  }
-
-  /**
-   * Returns the husk that stands for a grid row during a row hold (`RowsRenderer#getHuskRow`).
-   *
-   * @param {number} gridRow The grid row.
-   * @returns {HTMLElement | null}
-   */
-  getHuskRow(gridRow: number): HTMLElement | null {
-    return this.tableRenderer.getHuskRow(gridRow);
-  }
-
-  /**
-   * Returns the summed height of the rows the TBODY holds before the rendered band during a row hold
-   * (`RowsRenderer#getHeldBand`), `0` outside one. The spreader is moved up by it, so the band's first
-   * row stands where the band starts.
-   *
-   * @returns {number}
-   */
-  getHeldLeadingHeight(): number {
-    return this.tableRenderer.getHeldBand()?.leadingHeight ?? 0;
-  }
-
-  /**
-   * Returns the summed height of the rows the TBODY holds outside the rendered band during a row hold,
-   * `0` outside one.
-   *
-   * @returns {number}
-   */
-  getHeldRowsHeight(): number {
-    const heldBand = this.tableRenderer.getHeldBand();
-
-    return heldBand === null ? 0 : heldBand.leadingHeight + heldBand.trailingHeight;
-  }
-
-  /**
    * Returns the TR element at the given index of the rendered band. A row kept before the band
    * because it holds the focus (`RowsRenderer#getPersistedRow`) is skipped.
    *
@@ -427,13 +379,6 @@ class Table {
   getBandRow(renderedRowIndex: number): ChildNode | undefined {
     if (renderedRowIndex < 0 || this.TBODY === null) {
       return undefined;
-    }
-
-    const heldBand = this.tableRenderer.getHeldBand();
-
-    if (heldBand !== null) {
-      return heldBand.filledStart + renderedRowIndex > heldBand.filledEnd ?
-        undefined : heldBand.rows[heldBand.filledStart - heldBand.start + renderedRowIndex];
     }
 
     const rows = this.TBODY.childNodes;

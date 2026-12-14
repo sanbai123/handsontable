@@ -35,9 +35,7 @@ export interface CalculatorFactory {
     calculatorTypes?: string[], band?: ViewportBand, options?: { proposeOnly?: boolean }): ViewportRowsCalculator;
   createColumnsCalculator(
     calculatorTypes?: string[], band?: ViewportBand, options?: { proposeOnly?: boolean }): ViewportColumnsCalculator;
-  createCalculators(
-    fastDraw?: boolean,
-    options?: { stationaryBands?: boolean }): boolean;
+  createCalculators(fastDraw?: boolean, options?: { stationaryBands?: boolean }): boolean;
   createVisibleCalculators(): void;
   syncVisibleCalculatorsToHolderScrollbars(): void;
   usesLayoutSnapshotForCalculators(): boolean;
@@ -417,7 +415,6 @@ export const calculatorFactory: CalculatorFactory = {
         // band's size at its end side, so overscan applied after it would double-pad the band on
         // every scroll-direction flip.
         this.applyRenderedColumnsBandOverscan(renderedColumns);
-
         this.applyRenderedRowsBandOverscan(renderedRows);
         this.stabilizeRenderedRowsBand(renderedRows);
         this.stabilizeRenderedColumnsBand(renderedColumns);

@@ -1,5 +1,4 @@
 import { RowsRenderer } from 'walkontable/render/rows';
-import { HUSK_BOX_SIZES } from 'walkontable/render/huskBoxes';
 import { PERSISTED_ROW_CLASSNAME } from 'walkontable/render/persistedRow';
 import type { TableRenderer } from 'walkontable/render/tableRenderer';
 
@@ -63,7 +62,6 @@ function createFixture(): Fixture {
   renderer.setTable({
     rootDocument: document,
     activeOverlayName: 'master',
-    holdsRows: false,
     get keepsFocusedRow() {
       return state.keepsFocusedRow;
     },
@@ -74,7 +72,6 @@ function createFixture(): Fixture {
       return state.size;
     },
     renderedRowToSource: (renderedRow: number) => state.offset + renderedRow,
-    huskBoxSizes: HUSK_BOX_SIZES,
     isAriaEnabled: () => false,
     isRowRecyclingAllowed: () => state.recyclable,
     get renderEpoch() {
@@ -608,7 +605,6 @@ describe('RowsRenderer focused row', () => {
       expect(treeRows.map(({ gridRow }) => gridRow)).toEqual([...range(20, 10), 1]);
       expect(treeRows.slice(0, 10).map(({ row }) => row)).toEqual(Array.from(rootNode.children).slice(1));
       expect(treeRows[10].row).toBe(focused);
-      expect(renderer.takeEmptiedRows()).toEqual([]);
     });
   });
 });

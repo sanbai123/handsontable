@@ -5,6 +5,20 @@
 export const PERSISTED_ROW_CLASSNAME = 'htPersistedRow';
 
 /**
+ * The class of the first row of the rendered band while it is not the first child of the TBODY: a
+ * persisted row stands before it. The stylesheet gives it the first-row borders the first child has
+ * otherwise. A selector that counts the rows (`:nth-child(1 of …)`) is not used: a pseudo-class of the
+ * `nth` family on a body row makes the browser restyle every sibling row on each row insert or removal.
+ */
+export const BAND_FIRST_ROW_CLASSNAME = 'htBandFirstRow';
+
+/**
+ * The class of the last row of the rendered band while it is not the last child of the TBODY, the twin of
+ * `BAND_FIRST_ROW_CLASSNAME` for the last-row borders.
+ */
+export const BAND_LAST_ROW_CLASSNAME = 'htBandLastRow';
+
+/**
  * How many row elements one side of the kept row gains and loses on a draw. The front of a group is
  * its low-index end, the back its high-index end.
  */

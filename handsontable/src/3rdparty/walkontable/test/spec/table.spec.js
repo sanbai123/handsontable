@@ -308,13 +308,11 @@ describe('WalkontableTable', () => {
 
     wt.draw();
     getTableMaster().find('.wtHolder').scrollTop(100);
-    wt.wtOverlays.noteOwnVerticalScroll();
 
     expect(getTableMaster().find('tbody tr').length).toBe(1);
     expect(getTableMaster().find('tbody tr:first td:first').text()).toBe('0');
 
     getTableMaster().find('.wtHolder').scrollTop(2000);
-    wt.wtOverlays.noteOwnVerticalScroll();
 
     wt.draw();
     await sleep(20);
@@ -323,7 +321,6 @@ describe('WalkontableTable', () => {
     expect(getTableMaster().find('tbody tr:first td:first').text()).toBe('1');
 
     getTableMaster().find('.wtHolder').scrollTop(3814); // 1px before the 3rd row is loaded
-    wt.wtOverlays.noteOwnVerticalScroll();
 
     wt.draw();
     await sleep(20);
@@ -332,7 +329,6 @@ describe('WalkontableTable', () => {
     expect(getTableMaster().find('tbody tr:first td:first').text()).toBe('1');
 
     getTableMaster().find('.wtHolder').scrollTop(3815); // the 3rd row is loaded
-    wt.wtOverlays.noteOwnVerticalScroll();
 
     wt.draw();
     await sleep(20);
@@ -341,7 +337,6 @@ describe('WalkontableTable', () => {
     expect(getTableMaster().find('tbody tr:first td:first').text()).toBe('1');
 
     getTableMaster().find('.wtHolder').scrollTop(3500);
-    wt.wtOverlays.noteOwnVerticalScroll();
 
     wt.draw();
     await sleep(20);
@@ -350,7 +345,6 @@ describe('WalkontableTable', () => {
     expect(getTableMaster().find('tbody tr:first td:first').text()).toBe('1');
 
     getTableMaster().find('.wtHolder').scrollTop(4000);
-    wt.wtOverlays.noteOwnVerticalScroll();
 
     wt.draw();
     await sleep(20);

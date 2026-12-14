@@ -3,7 +3,6 @@ import type { EngineContext } from '../wire';
 import type Settings from '../settings';
 import type Table from '../table/baseTable';
 import type { Overlay } from './regions/_base';
-import type { RowsCalculationType } from '../calculator/viewportBase';
 import type { AxisVisibleRange } from '../selection/border/adjustHandlesOwnership';
 import type { AriaTreeLayout } from './ariaCells';
 import type EventManager from '../../../../eventManager';
@@ -42,8 +41,6 @@ import {
 import { SpreaderSize, createSpreaderSizeDeps } from './spreaderSize';
 import { ScrollSync, createScrollSyncDeps } from './scroll/scrollSync';
 import { NativeScrollInput, createNativeScrollInputDeps } from './scroll/nativeScrollInput';
-import { ScrollAttribution, bindScrollAttribution } from './scroll/scrollAttribution';
-import { RowBandHold } from '../viewport/rowBandHold';
 import {
   adjustColumnHeaderHeights,
   syncOversizedColumnHeadersWithFrozenOverlays,
@@ -75,8 +72,7 @@ export function createOverlaysDeps(ctx: EngineContext) {
     makeScrollbarProxiesDeps: (
       getCandidates: () => ScrollbarProxyCandidates,
       getInsets: () => ScrollbarProxyInput['insets'],
-      noteVerticalWrite: () => void,
-    ) => createScrollbarProxiesDeps(ctx, getCandidates, getInsets, noteVerticalWrite),
+    ) => createScrollbarProxiesDeps(ctx, getCandidates, getInsets),
     makeSpreaderSizeDeps: () => createSpreaderSizeDeps(ctx),
     makeScrollSyncDeps: (overlays: Overlays, stickyScroll: StickyScrollStrategy) =>
       createScrollSyncDeps(ctx, overlays, stickyScroll),
@@ -180,49 +176,6 @@ class Overlays {
    * @type {AriaTreeLayout | null}
    */
   ariaTreeLayout: AriaTreeLayout | null = null;
-  /**
-   * Tells a scroll the grid can explain (an input state, or a position the engine wrote) from one the
-   * browser made on its own. The master draw cycle asks it when the vertical scroll position moved.
-   *
-   * @type {ScrollAttribution}
-   */
-  readonly scrollAttribution: ScrollAttribution;
-  /**
-   * Keeps the rendered row band from moving while the grid is scrolled by something it cannot see
-   * (a screen reader's reading cursor). Driven by the master draw cycle.
-   *
-   * @type {RowBandHold}
-   */
-  readonly rowBandHold = new RowBandHold();
-  /**
-   * Whether the master's cell render of the in-progress draw holds the rows of its TBODY: the rows
-   * outside the band it fills stay as husks (`RowsRenderer`).
-   *
-   * @type {boolean}
-   */
-  holdsRowsOnDraw: boolean = false;
-  /**
-   * Whether the master's cell render of the in-progress draw may leave the rows that stay filled
-   * untouched (`TableRenderer#setRowHold`).
-   *
-   * @type {boolean}
-   */
-  keepsFilledRowsOnDraw: boolean = false;
-  /**
-   * The row band the last holding draw computed, before the hold added the rows behind it; `null`
-   * outside a hold. The next draw compares its band with this one, as a grid that never held would.
-   *
-   * @type {RowsCalculationType | null}
-   */
-  plainRowBand: RowsCalculationType | null = null;
-  /**
-   * The host's render epoch the master's last cell render ran in, `-1` before the first one. A row
-   * that stays filled during a hold is left untouched only while it is unchanged, because a renderable
-   * index names the same row only within one index-mapper state.
-   *
-   * @type {number}
-   */
-  lastRenderedEpoch: number = -1;
   /**
    * The master's visible rows and columns, snapshotted by the master draw cycle right before the
    * overlays render (`snapshotSelectionVisibleRange` in `table/drawCycle.ts`). The selection handles
@@ -513,10 +466,8 @@ class Overlays {
     this.#scrollbarProxies = new ScrollbarProxies(this.#deps.makeScrollbarProxiesDeps(
       () => this.#scrollbarProxyCandidates(),
       () => this.#scrollbarProxyInsets(),
-      () => this.noteOwnVerticalScroll(),
     ));
     this.#scrollSync = new ScrollSync(this.#deps.makeScrollSyncDeps(this, this.#stickyScroll));
-    this.scrollAttribution = new ScrollAttribution();
     this.#nativeScrollInput = new NativeScrollInput(
       this.#deps.makeNativeScrollInputDeps(this, this.#stickyScroll, this.#resizeMonitor)
     );
@@ -822,16 +773,6 @@ class Overlays {
   registerListeners() {
     this.#nativeScrollInput.registerListeners();
 
-    const { wtRootElement } = this.#deps.wtTable;
-    const gridRootElement = wtRootElement.parentNode;
-
-    bindScrollAttribution(this.scrollAttribution, {
-      eventManager: this.eventManager,
-      rootDocument: this.#deps.rootDocument,
-      rootElement: isHTMLElement(gridRootElement) ? gridRootElement : wtRootElement,
-      getVerticalScrollOwner: () => this.topOverlay.mainTableScrollableElement,
-    });
-
     // An overlay scrollbar comes on screen when the pointer nears it, so the strip it needs has to be
     // driven by pointer position. Passive, and the handler reads no DOM - the scrollport rect it
     // compares against is cached and only re-read on scroll or resize.
@@ -982,27 +923,6 @@ class Overlays {
   }
 
   /**
-   * Scrolls the vertical axis by the distance another scroll container (a frozen overlay's holder) was
-   * scrolled, on whatever owns that axis. Unlike `scrollVertically`, the engine did not decide this
-   * movement, so it is recorded with the attribution of the scroll it forwards: forwarded from a scroll
-   * no input explains, it moves the rows as an unexplained scroll.
-   *
-   * @param {number} delta Relative value to scroll.
-   * @param {boolean} originAttributed The verdict `ScrollAttribution#classifySourceScroll` gave the
-   * forwarded scroll.
-   * @returns {boolean}
-   */
-  forwardVerticalScroll(delta: number, originAttributed: boolean) {
-    const moved = this.#moveAxisOwnerBy(this.topOverlay.mainTableScrollableElement, 'y', delta);
-
-    if (moved) {
-      this.scrollAttribution.noteForwardedWrite(this.topOverlay.getScrollPosition(), originAttributed);
-    }
-
-    return moved;
-  }
-
-  /**
    * Scrolls the horizontal axis by a delta, on whatever owns that axis (the inline-start overlay's
    * scrolling element). See `scrollVertically`.
    *
@@ -1029,19 +949,6 @@ class Overlays {
    * @returns {boolean}
    */
   #scrollAxisOwnerBy(owner: HTMLElement | Window, axis: 'x' | 'y', delta: number): boolean {
-    return this.#noteOwnScroll(axis, this.#moveAxisOwnerBy(owner, axis, delta));
-  }
-
-  /**
-   * Moves one axis of its owner by a delta and reports whether the position changed. Records nothing:
-   * the caller knows whose scroll it is.
-   *
-   * @param {HTMLElement | Window} owner The element (or window) that scrolls the axis.
-   * @param {'x' | 'y'} axis The axis to move.
-   * @param {number} delta Relative value to scroll.
-   * @returns {boolean}
-   */
-  #moveAxisOwnerBy(owner: HTMLElement | Window, axis: 'x' | 'y', delta: number): boolean {
     if (isHTMLElement(owner)) {
       const property = axis === 'x' ? 'scrollLeft' : 'scrollTop';
       const previous = owner[property];
@@ -1062,32 +969,6 @@ class Overlays {
     });
 
     return previous !== read();
-  }
-
-  /**
-   * Records the vertical scroll position as one the engine or core wrote itself. Call it right after a
-   * write that moved the grid, so the scroll that follows is not taken for the browser's own. A write
-   * that moved a frozen overlay's holder in place of the rows (a cell of that overlay scrolled into
-   * view) is recorded for that holder, and the scroll the engine forwards from it is the grid's own too.
-   */
-  noteOwnVerticalScroll() {
-    this.scrollAttribution.noteEngineWrite(this.topOverlay.getScrollPosition());
-    this.#nativeScrollInput.noteOwnCloneScrolls();
-  }
-
-  /**
-   * Records a vertical scroll the engine made itself.
-   *
-   * @param {'x' | 'y'} axis The axis that was written.
-   * @param {boolean} moved Whether the position changed.
-   * @returns {boolean} The `moved` argument, unchanged.
-   */
-  #noteOwnScroll(axis: 'x' | 'y', moved: boolean): boolean {
-    if (moved && axis === 'y') {
-      this.noteOwnVerticalScroll();
-    }
-
-    return moved;
   }
 
   /**

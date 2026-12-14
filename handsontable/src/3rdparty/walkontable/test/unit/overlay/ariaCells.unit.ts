@@ -1,6 +1,5 @@
 import {
   getLeadingSegment,
-  drawsSpanningCell,
   getRowBand,
   hasAriaTreeId,
   isGridRowOfTable,
@@ -786,39 +785,6 @@ describe('reconcileAriaCells', () => {
     expect(getBlock).not.toHaveBeenCalled();
   });
 
-  it('finds a spanning cell through the rows that hold cells, without a query on a body that holds husks', () => {
-    const master = table('master', { rows: [0, 1], columns: [0, 1], rowHeaders: 1 });
-    const body = master.TBODY!;
-    const band = Array.from(body.children) as HTMLElement[];
-    const run = document.createElement('tr');
-
-    run.innerHTML = `<td><div><div><table><tbody>${'<tr></tr>'.repeat(30)}</tbody></table></div></div></td>`;
-    body.insertBefore(run, body.firstChild);
-
-    const held = { ...master, getTreeRows: () => band.map((row, index) => ({ row, gridRow: index })) };
-    const bodySpy = jest.spyOn(body, 'querySelector');
-
-    expect(drawsSpanningCell(held)).toBe(false);
-    band[1].querySelector('td')!.rowSpan = 2;
-    expect(drawsSpanningCell(held)).toBe(true);
-    expect(bodySpy).not.toHaveBeenCalled();
-
-    expect(drawsSpanningCell({ ...master, getTreeRows: () => null })).toBe(true);
-    expect(bodySpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not count a spanning cell of a table inside a cell of a row that holds cells', () => {
-    const master = table('master', { rows: [0, 1], columns: [0, 1], rowHeaders: 1 });
-    const band = Array.from(master.TBODY!.children) as HTMLElement[];
-    const nested = document.createElement('table');
-
-    nested.innerHTML = '<tbody><tr><td rowspan="2" colspan="2">nested</td></tr><tr></tr></tbody>';
-    band[0].querySelector('td')!.appendChild(nested);
-
-    expect(drawsSpanningCell({ ...master, getTreeRows: () => band.map((row, index) => ({ row, gridRow: index })) }))
-      .toBe(false);
-  });
-
   it('asks the host about a cell once in a pass, however many tables draw it', () => {
     const grid = layout({ fixedRowsTop: 1, fixedColumnsStart: 1 });
     // The frozen cell (0, 0) is drawn four times: by the master, both side clones, and the corner.
@@ -991,58 +957,23 @@ describe('reconcileAriaCells', () => {
 
 describe('reconcileAriaCells over a body that holds more than the rendered band', () => {
   /**
-   * Makes a table list its body rows as a rows renderer does while the body holds husks or a row kept for
-   * the focus. The row filter keeps mapping a band index, as it does in the grid.
+   * Makes a table list its body rows as a rows renderer does while the body holds a row kept for the
+   * focus. The row filter keeps mapping a band index, as it does in the grid.
    *
    * @param {AriaCellsTable} item The table.
    * @param {Array<[number, number]>} treeRows The listed rows: the index of the row among the body's
    *   children, and its grid row.
    * @param {number} bandStart The grid row of the first row of the band.
-   * @param {Array<{ row: HTMLElement, gridRow: number }>} [emptied] The rows that lost their cells since
-   *   the last pass. They are the husks the table answers with for their grid rows from then on.
    * @returns {AriaCellsTable}
    */
-  function holding(
-    item: AriaCellsTable, treeRows: Array<[number, number]>, bandStart: number,
-    emptied: Array<{ row: HTMLElement, gridRow: number }> = [],
-  ): AriaCellsTable {
-    let emptiedRows = emptied;
-    const husks = new Map(emptied.map(({ row, gridRow }) => [gridRow, row]));
-
-    item.getHuskRow = gridRow => husks.get(gridRow) ?? null;
-
+  function holding(item: AriaCellsTable, treeRows: Array<[number, number]>, bandStart: number): AriaCellsTable {
     item.rowFilter = { renderedToSource: (index: number) => bandStart + index };
     item.getTreeRows = () => treeRows.map(([index, gridRow]) => ({
       row: item.TBODY!.children[index] as HTMLElement,
       gridRow,
     }));
-    item.takeEmptiedRows = () => {
-      const rows = emptiedRows;
-
-      emptiedRows = [];
-
-      return rows;
-    };
 
     return item;
-  }
-
-  /**
-   * Removes the cells of a body row, except its first `keptCells` ones: a husk.
-   *
-   * @param {AriaCellsTable} item The table.
-   * @param {number} rowIndex The index of the row among the body's children.
-   * @param {number} keptCells The number of cells the husk keeps.
-   * @returns {HTMLElement}
-   */
-  function emptyRow(item: AriaCellsTable, rowIndex: number, keptCells: number): HTMLElement {
-    const row = item.TBODY!.children[rowIndex] as HTMLElement;
-
-    while (row.children.length > keptCells) {
-      row.removeChild(row.lastElementChild!);
-    }
-
-    return row;
   }
 
   /**
@@ -1073,28 +1004,6 @@ describe('reconcileAriaCells over a body that holds more than the rendered band'
       .filter(id => document.getElementById(id) === null);
   }
 
-  it('joins the rows the bodies list, by the grid rows they are listed with', () => {
-    const grid = layout({ totalRows: 14, fixedRowsBottom: 2 });
-    const tables = [
-      holding(table('master', { rows: [0, 1, 10, 11], columns: [0, 1], rowHeaders: 1 }), [[2, 10], [3, 11]], 10),
-      holding(table('inline_start', { rows: [0, 1, 10, 11], columns: [], rowHeaders: 1 }), [[2, 10], [3, 11]], 10),
-    ];
-    const [master, start] = tables;
-
-    [0, 1].forEach((rowIndex) => {
-      emptyRow(master, rowIndex, 0);
-      emptyRow(start, rowIndex, 1);
-    });
-    reconcileAriaCells(tables, grid, 0, GUID);
-
-    expect(owned(master.TBODY!.children[2], tables)).toEqual(['10:h0', '10:0', '10:1']);
-    expect(owned(master.TBODY!.children[3], tables)).toEqual(['11:h0', '11:0', '11:1']);
-    expect(exposed(master.TBODY).slice(2)).toEqual([['10:h0', '10:0', '10:1'], ['11:h0', '11:0', '11:1']]);
-    expect(master.TBODY!.children[0].hasAttribute('aria-owns')).toBe(false);
-    expect(master.TBODY!.children[1].hasAttribute('aria-owns')).toBe(false);
-    expect(start.TBODY!.querySelectorAll('[aria-owns]').length).toBe(0);
-  });
-
   it('gives the cells of the other table\'s kept row to the kept row of the leading table', () => {
     const tables = [
       holding(table('master', { rows: [10, 11, 2], columns: [0, 1], rowHeaders: 1 }), [[0, 10], [1, 11], [2, 2]], 10),
@@ -1114,106 +1023,6 @@ describe('reconcileAriaCells over a body that holds more than the rendered band'
     expect(owned(master.TBODY!.children[0], tables)).toEqual(['10:h0', '10:0', '10:1']);
     expect(owned(master.TBODY!.children[1], tables)).toEqual(['11:h0', '11:0', '11:1']);
     expect(missingOwnedIds(container)).toEqual([]);
-    container.remove();
-  });
-
-  it('leaves a husk of the leading table the row headers the other table\'s husk keeps, and no cell that is gone', () => {
-    const tables = [
-      table('master', { rows: [0, 10, 11], columns: [0, 1], rowHeaders: 1 }),
-      table('inline_start', { rows: [0, 10, 11], columns: [], rowHeaders: 1 }),
-    ];
-    const [master, start] = tables;
-    const container = attach(tables);
-    const grid = layout({ totalRows: 100 });
-    const leadingRow = master.TBODY!.children[0] as HTMLElement;
-    const startRow = start.TBODY!.children[0] as HTMLElement;
-
-    reconcileAriaCells(tables, grid, 0, GUID);
-
-    expect(owned(leadingRow, tables)).toEqual(['0:h0', '0:0', '0:1']);
-    expect(missingOwnedIds(container)).toEqual([]);
-
-    emptyRow(master, 0, 0);
-    emptyRow(start, 0, 1);
-
-    expect(missingOwnedIds(container).length).toBe(2);
-
-    holding(master, [[1, 10], [2, 11]], 10, [{ row: leadingRow, gridRow: 0 }]);
-    holding(start, [[1, 10], [2, 11]], 10, [{ row: startRow, gridRow: 0 }]);
-    reconcileAriaCells(tables, grid, 0, GUID);
-
-    // The husk is still the grid row, and its row header is the one the start clone's husk keeps.
-    expect(leadingRow.getAttribute('aria-owns')).toBe(startRow.querySelector('th')!.id);
-    expect(startRow.hasAttribute('aria-owns')).toBe(false);
-    expect(missingOwnedIds(container)).toEqual([]);
-    expect(owned(master.TBODY!.children[1], tables)).toEqual(['10:h0', '10:0', '10:1']);
-    expect(owned(master.TBODY!.children[2], tables)).toEqual(['11:h0', '11:0', '11:1']);
-
-    ['0:0', '0:1'].forEach((text) => {
-      leadingRow.appendChild(document.createElement('td')).textContent = text;
-    });
-    leadingRow.insertBefore(document.createElement('th'), leadingRow.firstChild).textContent = '0:h0';
-    holding(master, [[0, 0], [1, 10]], 0);
-    holding(start, [[0, 0], [1, 10]], 0);
-    reconcileAriaCells(tables, grid, 0, GUID);
-
-    expect(owned(leadingRow, tables)).toEqual(['0:h0', '0:0', '0:1']);
-    expect(missingOwnedIds(container)).toEqual([]);
-    container.remove();
-  });
-
-  it('gives the leading husk its row headers when the other table empties its row on a later pass', () => {
-    const tables = [
-      table('master', { rows: [0, 10], columns: [0, 1], rowHeaders: 1 }),
-      table('inline_start', { rows: [0, 10], columns: [0], rowHeaders: 1 }),
-    ];
-    const [master, start] = tables;
-    const container = attach(tables);
-    const grid = layout({ totalRows: 100, fixedColumnsStart: 1 });
-    const leadingRow = master.TBODY!.children[0] as HTMLElement;
-    const startRow = start.TBODY!.children[0] as HTMLElement;
-
-    reconcileAriaCells(tables, grid, 0, GUID);
-    emptyRow(master, 0, 0);
-    holding(master, [[1, 10]], 10, [{ row: leadingRow, gridRow: 0 }]);
-    holding(start, [[0, 0], [1, 10]], 0);
-    reconcileAriaCells(tables, grid, 0, GUID);
-
-    // The start clone still holds the row's cells and is no husk yet: the leading husk lists nothing.
-    expect(leadingRow.hasAttribute('aria-owns')).toBe(false);
-
-    emptyRow(start, 0, 1);
-    master.takeEmptiedRows = () => [];
-    holding(start, [[1, 10]], 10, [{ row: startRow, gridRow: 0 }]);
-    reconcileAriaCells(tables, grid, 0, GUID);
-
-    expect(owned(leadingRow, tables)).toEqual(['0:h0']);
-    expect(missingOwnedIds(container)).toEqual([]);
-    container.remove();
-  });
-
-  it('takes the list off the husks when the start tables lead and the master\'s husk keeps no cell', () => {
-    const tables = [
-      table('master', { rows: [0, 10], columns: [0, 1, 2], rowHeaders: 1 }),
-      table('inline_start', { rows: [0, 10], columns: [0, 1], rowHeaders: 1 }),
-      table('inline_end', { rows: [0, 10], columns: [2] }),
-    ];
-    const [master, start] = tables;
-    const container = attach(tables);
-    const grid = layout({ totalRows: 100, totalColumns: 3, fixedColumnsStart: 2, fixedColumnsEnd: 1 });
-    const leadingRow = start.TBODY!.children[0] as HTMLElement;
-
-    reconcileAriaCells(tables, grid, 0, GUID);
-
-    expect(owned(leadingRow, tables)).toEqual(['0:h0', '0:0', '0:1', '0:2']);
-
-    emptyRow(start, 0, 1);
-    holding(master, [[1, 10]], 10, [{ row: emptyRow(master, 0, 0), gridRow: 0 }]);
-    holding(start, [[1, 10]], 10, [{ row: leadingRow, gridRow: 0 }]);
-    reconcileAriaCells(tables, grid, 0, GUID);
-
-    expect(leadingRow.hasAttribute('aria-owns')).toBe(false);
-    expect(exposed(start.TBODY)[0]).toEqual(['0:h0']);
     container.remove();
   });
 

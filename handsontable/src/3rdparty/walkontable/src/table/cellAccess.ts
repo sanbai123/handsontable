@@ -361,8 +361,7 @@ const cellAccess = {
       return null;
     }
 
-    const holdsRows = CONTAINER === this.TBODY && this.tableRenderer.getHeldBand() !== null;
-    let row = !holdsRows && isHTMLElement(TR) ? index(TR) : 0;
+    let row = isHTMLElement(TR) ? index(TR) : 0;
     let col = isHTMLTableCellElement(cellElement) ? cellElement.cellIndex : 0;
 
     if (overlayContainsElement(CLONE_TOP_INLINE_START_CORNER, cellElement, this.wtRootElement)
@@ -381,9 +380,6 @@ const cellAccess = {
 
     } else if (CONTAINER === this.THEAD) {
       row = this.rowFilter!.visibleColHeadedRowToSourceRow(row);
-
-    } else if (holdsRows) {
-      row = this.tableRenderer.getHeldSourceRow(TR);
 
     } else if (this.rowFilter) {
       const persistedRow = CONTAINER === this.TBODY ? this.tableRenderer.getPersistedRow() : null;

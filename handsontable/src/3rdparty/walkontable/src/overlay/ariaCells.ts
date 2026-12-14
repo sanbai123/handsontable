@@ -60,8 +60,6 @@ const BAND_TABLES: Readonly<Record<RowBand, readonly string[]>> = {
 const HIDDEN_HEADS: ReadonlySet<string> = new Set([MASTER_TABLE, CLONE_INLINE_START, CLONE_INLINE_END]);
 // A cell of the section itself that spans rows or columns.
 const OWN_SPANNING_CELL = ':scope > tr > td[rowspan], :scope > tr > td[colspan]';
-// A cell of the row itself that spans rows or columns.
-const OWN_SPANNING_CELL_OF_ROW = ':scope > td[rowspan], :scope > td[colspan]';
 
 /**
  * The cells this module hid from assistive technology. The renderers keep the attribute on them
@@ -97,19 +95,9 @@ export interface AriaCellsTable {
   columnFilter: { renderedToSource(index: number): number } | null;
   /**
    * Returns the body rows that hold cells, with their grid rows, while the body holds more than the
-   * rendered band (the husks of a row hold, a row kept for the focus); `null` when the body's children
-   * are the band.
+   * rendered band (a row kept for the focus); `null` when the body's children are the band.
    */
   getTreeRows?(): Array<{ row: HTMLElement, gridRow: number }> | null;
-  /**
-   * Returns the body rows that lost their cells since the last call (the rows that became husks of a row
-   * hold), with their grid rows.
-   */
-  takeEmptiedRows?(): Array<{ row: HTMLElement, gridRow: number }>;
-  /**
-   * Returns the husk that stands for a grid row during a row hold, `null` when the body holds none for it.
-   */
-  getHuskRow?(gridRow: number): HTMLElement | null;
 }
 
 /**
@@ -729,65 +717,6 @@ function joinBandRows(tables: Array<Map<number, RowSlice> | undefined>, leading:
 }
 
 /**
- * Joins the rows that became husks of a row hold since the last pass. A husk is not among the rows a table
- * lists (`getTreeRows`), so it is joined here, once, when it loses its cells: the husk of the leading table
- * stays the grid row and takes the cells the husks of the other tables keep (the inline-start clone's husk
- * keeps its row headers), and no other husk lists a cell.
- *
- * @param {Array<AriaCellsTable | undefined>} tables The tables of the band, in reading order.
- * @param {number} leading The index of the leading table.
- * @param {string} guid The grid's instance id.
- */
-function joinEmptiedRows(tables: Array<AriaCellsTable | undefined>, leading: number, guid: string): void {
-  const emptied = new Map<number, HTMLElement | null>();
-
-  tables.forEach((table, index) => {
-    table?.takeEmptiedRows?.().forEach(({ row, gridRow }) => {
-      if (index === leading) {
-        emptied.set(gridRow, row);
-
-      } else {
-        dropOwned(row);
-        emptied.set(gridRow, emptied.get(gridRow) ?? null);
-      }
-    });
-  });
-
-  emptied.forEach((emptiedRow, gridRow) => {
-    const husk = emptiedRow ?? tables[leading]?.getHuskRow?.(gridRow) ?? null;
-
-    if (husk !== null) {
-      takeAttached(husk);
-      writeOwned(husk, readKeptHuskCells(tables, leading, gridRow), guid, true);
-    }
-  });
-}
-
-/**
- * Returns the cells the husks of the tables beside the leading one keep for a grid row, per table, in
- * reading order.
- *
- * @param {Array<AriaCellsTable | undefined>} tables The tables of the band, in reading order.
- * @param {number} leading The index of the leading table.
- * @param {number} gridRow The grid row.
- * @returns {Element[][]}
- */
-function readKeptHuskCells(tables: Array<AriaCellsTable | undefined>, leading: number, gridRow: number): Element[][] {
-  const kept: Element[][] = [];
-
-  tables.forEach((table, index) => {
-    const husk = index === leading ? null : table?.getHuskRow?.(gridRow) ?? null;
-    const cells = husk === null ? [] : Array.from(husk.children).filter(cell => !hiddenCells.has(cell));
-
-    if (cells.length > 0) {
-      kept.push(cells);
-    }
-  });
-
-  return kept;
-}
-
-/**
  * Checks whether a row already lists exactly the given cells, each under the id it still carries. On a draw
  * that changed nothing (the common one) this is all the pass does for a row: no id is looked up and no
  * string is built.
@@ -859,30 +788,6 @@ function writeOwned(row: Element, others: Element[][], guid: string, rewrite = f
 }
 
 /**
- * Tells whether the body of a table draws a cell of its own that spans rows or columns.
- *
- * A selector query on the body visits every descendant of the body. While the body holds more than
- * the rendered band (the husks of a row hold), that is every husk, on every draw. The rows that hold
- * cells are then asked one by one, so the cost follows the band and not the husks.
- *
- * @param {AriaCellsTable} table The table.
- * @returns {boolean}
- */
-export function drawsSpanningCell(table: AriaCellsTable): boolean {
-  if (!table.TBODY) {
-    return false;
-  }
-
-  const treeRows = table.getTreeRows?.() ?? null;
-
-  if (treeRows === null) {
-    return table.TBODY.querySelector(OWN_SPANNING_CELL) !== null;
-  }
-
-  return treeRows.some(({ row }) => row.querySelector(OWN_SPANNING_CELL_OF_ROW) !== null);
-}
-
-/**
  * Makes the grid one tree of rows for assistive technology, after every table was drawn.
  *
  * A cell can be drawn by up to four tables at once (the master and the overlay clones over it). The pass
@@ -912,7 +817,8 @@ export function reconcileAriaCells(
   // The host is asked about blocks only when a body draws a spanning cell: one question per cell per draw is
   // a cost a grid without merged cells should not pay. Only the body's own cells count, not a table a cell
   // renderer drew inside one of them (a nested grid with merged cells).
-  const drawsBlocks = getBlock !== null && tables.some(drawsSpanningCell);
+  const drawsBlocks = getBlock !== null &&
+    tables.some(table => table.TBODY?.querySelector(OWN_SPANNING_CELL));
   const byName = new Map(tables.map(table => [table.name, table]));
   const context: ReconcileContext = {
     layout,
@@ -929,12 +835,9 @@ export function reconcileAriaCells(
   (Object.keys(BAND_TABLES) as RowBand[]).forEach((band) => {
     const heads: Array<Map<number, RowSlice> | undefined> = [];
     const bodies: Array<Map<number, RowSlice> | undefined> = [];
-    const bandTables = BAND_TABLES[band].map(tableName => byName.get(tableName));
 
-    joinEmptiedRows(bandTables, leading, guid);
-
-    bandTables.forEach((table, tableIndex) => {
-      const tableName = BAND_TABLES[band][tableIndex];
+    BAND_TABLES[band].forEach((tableName) => {
+      const table = byName.get(tableName);
       const isDrawn = table !== undefined && table.columnFilter !== null && table.rowFilter !== null;
 
       heads.push(isDrawn && table.THEAD && !HIDDEN_HEADS.has(tableName)

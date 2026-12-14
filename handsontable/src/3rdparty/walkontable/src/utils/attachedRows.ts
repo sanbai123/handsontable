@@ -2,7 +2,7 @@ const ROW_TAG = 'TR';
 const attachedRows = new WeakSet<Node>();
 
 /**
- * Records that a renderer put a node into a table: a row that entered a table section or a husk box, or a
+ * Records that a renderer put a node into a table: a row that entered a table section, or a
  * cell that entered a row. The record is kept for the row (for a cell, its row), because a relation that
  * names an element by id (`aria-owns`) is resolved by assistive technology when the attribute is written,
  * and an element that left its place and came back is no longer the one the relation was resolved to. The

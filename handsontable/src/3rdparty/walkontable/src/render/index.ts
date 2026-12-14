@@ -3,9 +3,7 @@ import { ColumnHeaderRowsRenderer } from './columnHeaderRows';
 import { ColumnHeadersRenderer } from './columnHeaders';
 import { ColGroupRenderer } from './colGroup';
 import { RowsRenderer } from './rows';
-import type { HeldBand, PersistedRow } from './rows';
-import type { HeldRowsMirror } from './heldRows';
-import type { HuskBoxSizes } from './huskBoxes';
+import type { PersistedRow } from './rows';
 import { CellsRenderer } from './cells';
 import { TableRenderer } from './tableRenderer';
 import type { ShouldPaintCell } from './tableRenderer';
@@ -212,25 +210,6 @@ class Renderer {
   }
 
   /**
-   * Returns the rows of the row hold in progress, `null` outside one (see `RowsRenderer#getHeldBand`).
-   *
-   * @returns {HeldBand | null}
-   */
-  getHeldBand(): HeldBand | null {
-    return this.renderer.rows?.getHeldBand() ?? null;
-  }
-
-  /**
-   * Returns the source row a row element shows during a row hold (see `RowsRenderer#getHeldSourceRow`).
-   *
-   * @param {Node} TR The row element.
-   * @returns {number}
-   */
-  getHeldSourceRow(TR: Node): number {
-    return this.renderer.rows?.getHeldSourceRow(TR) ?? -1;
-  }
-
-  /**
    * Returns the rows of the TBODY that hold cells while it holds more than the rendered band
    * (see `RowsRenderer#getTreeRows`).
    *
@@ -238,25 +217,6 @@ class Renderer {
    */
   getTreeRows(): Array<{ row: HTMLElement, gridRow: number }> | null {
     return this.renderer.rows?.getTreeRows() ?? null;
-  }
-
-  /**
-   * Returns the rows that lost their cells since the last call (see `RowsRenderer#takeEmptiedRows`).
-   *
-   * @returns {Array<{ row: HTMLElement, gridRow: number }>}
-   */
-  takeEmptiedRows(): Array<{ row: HTMLElement, gridRow: number }> {
-    return this.renderer.rows?.takeEmptiedRows() ?? [];
-  }
-
-  /**
-   * Returns the husk that stands for a grid row during a row hold (see `RowsRenderer#getHuskRow`).
-   *
-   * @param {number} gridRow The grid row.
-   * @returns {HTMLElement | null}
-   */
-  getHuskRow(gridRow: number): HTMLElement | null {
-    return this.renderer.rows?.getHuskRow(gridRow) ?? null;
   }
 
   /**
@@ -281,28 +241,6 @@ class Renderer {
    */
   getFocusedSourceRow(): number {
     return this.renderer.getFocusedSourceRow();
-  }
-
-  /**
-   * Sets whether the next renders hold the rows of the TBODY (see `TableRenderer#setRowHold`).
-   *
-   * @param {boolean} holdsRows Whether the render holds the rows.
-   * @param {boolean} keepsFilledRows Whether the rows that stay filled may be left unpainted.
-   * @param {Function} [rowOffset] Answers the offset of a row's top edge.
-   * @param {HeldRowsMirror | null} [heldRowsMirror] The rows of the table this one mirrors.
-   * @param {HuskBoxSizes} [huskBoxSizes] The sizes of the boxes the husks stand in.
-   * @returns {Renderer}
-   */
-  setRowHold(
-    holdsRows: boolean,
-    keepsFilledRows: boolean,
-    rowOffset?: (row: number) => number,
-    heldRowsMirror: HeldRowsMirror | null = null,
-    huskBoxSizes?: HuskBoxSizes,
-  ) {
-    this.renderer.setRowHold(holdsRows, keepsFilledRows, rowOffset, heldRowsMirror, huskBoxSizes);
-
-    return this;
   }
 
   /**
