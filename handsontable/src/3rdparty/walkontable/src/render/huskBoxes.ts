@@ -1,5 +1,5 @@
 import { addClass, setAttribute } from '../../../../helpers/dom/element';
-import { A11Y_PRESENTATION } from '../../../../helpers/a11y';
+import { A11Y_OWNS, A11Y_PRESENTATION } from '../../../../helpers/a11y';
 import { noteAttached } from '../utils/attachedRows';
 
 /**
@@ -186,9 +186,32 @@ export function sumHuskBoxHeights(plan: HuskGroupPlan[], heightOf: (sourceRow: n
 }
 
 /**
+ * The attribute that lists the band rows a chunk box owns in the accessibility tree.
+ */
+const OWNS = A11Y_OWNS('')[0];
+
+/**
+ * The ids no band row carries at the moment. A band row carries an id only while a chunk box owns it,
+ * and the ids are used again: the browser's style engine keeps the ids of the ancestors of the element
+ * it styles in a filter of a fixed size, and a new id for every row fills it with thousands of values,
+ * one of which then passes for a class of a positional rule (`tr:first-of-type`). From then on every
+ * row that leaves the TBODY makes the browser restyle every husk.
+ */
+const freeBandRowIds: string[] = [];
+
+/**
+ * The number of ids created for band rows, for the next id.
+ */
+let bandRowIdSequence = 0;
+
+/**
  * What the boxes remember of a group or a chunk box.
  */
 interface BoxRecord {
+  /**
+   * The ids of the band rows a chunk box owns, as written in its `aria-owns`.
+   */
+  owned?: string;
   /**
    * The index of the group or the chunk.
    */
@@ -244,6 +267,14 @@ export class HuskBoxes {
    * The height of each boxed husk.
    */
   #heights = new WeakMap<Element, number>();
+  /**
+   * The chunk boxes that own band rows.
+   */
+  #owners = new Set<HTMLElement>();
+  /**
+   * The band rows that carry an id of the pool, with that id.
+   */
+  #ownedRows = new Map<HTMLElement, string>();
 
   /**
    * @param {HTMLElement} rootNode The TBODY the runs stand in.
@@ -301,9 +332,180 @@ export class HuskBoxes {
       return false;
     }
 
-    const chunk = this.#chunkOf(TR);
+    return !this.#hasRowsAfter(this.#chunkOf(TR));
+  }
 
-    return chunk.nextElementSibling === null && chunk.parentElement!.nextElementSibling === null;
+  /**
+   * Tells whether a chunk box that holds a husk stands after the given one in its run. A chunk box
+   * that only owns band rows holds none.
+   *
+   * @param {HTMLElement} chunk The chunk box.
+   * @returns {boolean}
+   */
+  #hasRowsAfter(chunk: HTMLElement): boolean {
+    for (let next = this.#nextChunk(chunk); next !== null; next = this.#nextChunk(next)) {
+      if (this.#rowsOf(next).firstElementChild !== null) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * Returns the chunk box after the given one in its run, `null` for the last one.
+   *
+   * @param {HTMLElement} chunk The chunk box.
+   * @returns {HTMLElement | null}
+   */
+  #nextChunk(chunk: HTMLElement): HTMLElement | null {
+    return (chunk.nextElementSibling ?? chunk.parentElement!.nextElementSibling?.firstElementChild ?? null) as
+      HTMLElement | null;
+  }
+
+  /**
+   * Returns the chunk box before the given one in its run, `null` for the first one.
+   *
+   * @param {HTMLElement} chunk The chunk box.
+   * @returns {HTMLElement | null}
+   */
+  #previousChunk(chunk: HTMLElement): HTMLElement | null {
+    return (chunk.previousElementSibling ?? chunk.parentElement!.previousElementSibling?.lastElementChild ?? null) as
+      HTMLElement | null;
+  }
+
+  /**
+   * Returns the chunk box of an index at the end of a run, creating it in index order when the run
+   * has none.
+   *
+   * @param {HTMLElement} cell The cell of the run.
+   * @param {number} chunkIndex The index of the chunk.
+   * @returns {HTMLElement}
+   */
+  #chunkAtEnd(cell: HTMLElement, chunkIndex: number): HTMLElement {
+    const sizes = this.#getSizes();
+    const groupIndex = huskGroupOf(chunkIndex, sizes.groupChunks);
+    let after: HTMLElement | null = null;
+    let chunk = (cell.lastElementChild?.lastElementChild ?? null) as HTMLElement | null;
+
+    while (chunk !== null && this.#records.get(chunk)!.index > chunkIndex) {
+      after = chunk;
+      chunk = this.#previousChunk(chunk);
+    }
+
+    if (chunk !== null && this.#records.get(chunk)!.index === chunkIndex) {
+      return chunk;
+    }
+
+    const afterGroup = (after?.parentElement ?? null) as HTMLElement | null;
+    const beforeGroup = (chunk?.parentElement ?? null) as HTMLElement | null;
+    const created = this.#createChunk(chunkIndex);
+
+    if (afterGroup !== null && this.#records.get(afterGroup)!.index === groupIndex) {
+      afterGroup.insertBefore(created, after);
+
+    } else if (beforeGroup !== null && this.#records.get(beforeGroup)!.index === groupIndex) {
+      beforeGroup.appendChild(created);
+
+    } else {
+      const group = this.#createBox(HUSK_GROUP_CLASSNAME, groupIndex);
+
+      cell.insertBefore(group, afterGroup);
+      group.appendChild(created);
+    }
+
+    return created;
+  }
+
+  /**
+   * Takes the id of the pool off a row and makes it free for another row.
+   *
+   * @param {HTMLElement} TR The row element.
+   * @param {string} id The id the row got from the pool.
+   */
+  #releaseRowId(TR: HTMLElement, id: string) {
+    if (TR.id === id) {
+      TR.removeAttribute('id');
+    }
+
+    this.#ownedRows.delete(TR);
+    freeBandRowIds.push(id);
+  }
+
+  /**
+   * Makes the chunk boxes own the filled rows of the band in the accessibility tree (`aria-owns`).
+   * A band row is a child of the TBODY in the document and a child of the chunk box of its source row
+   * for assistive technology, so the row has the same parent there before and after it becomes a husk
+   * in that box. A browser that sees a row change its parent writes again every row under the node the
+   * two parents share, which is the TBODY with every husk.
+   *
+   * @param {HTMLElement[]} rows The filled rows of the band, in row order.
+   * @param {number} firstSourceRow The source row of the first of them.
+   */
+  ownBandRows(rows: HTMLElement[], firstSourceRow: number) {
+    if (!this.#isAriaEnabled()) {
+      return;
+    }
+
+    const sizes = this.#getSizes();
+    const owners = new Map<HTMLElement, string[]>();
+    const band = new Set(rows);
+
+    this.#ownedRows.forEach((id, TR) => {
+      if (!band.has(TR)) {
+        this.#releaseRowId(TR, id);
+      }
+    });
+
+    if (rows.length > 0) {
+      const previous = rows[0].previousElementSibling as HTMLElement | null;
+      const run = previous !== null && this.#runs.has(previous) ? previous : this.#createRun(rows[0]);
+      const cell = run.firstElementChild as HTMLElement;
+
+      rows.forEach((TR, index) => {
+        const chunk = this.#chunkAtEnd(cell, huskChunkOf(firstSourceRow + index, sizes.chunkRows));
+
+        if (!this.#ownedRows.has(TR)) {
+          if (freeBandRowIds.length === 0) {
+            bandRowIdSequence += 1;
+            freeBandRowIds.push(`htBandRow${bandRowIdSequence}`);
+          }
+
+          TR.id = freeBandRowIds.pop()!;
+          this.#ownedRows.set(TR, TR.id);
+        }
+
+        if (!owners.has(chunk)) {
+          owners.set(chunk, []);
+        }
+
+        owners.get(chunk)!.push(TR.id);
+      });
+    }
+
+    this.#owners.forEach((chunk) => {
+      if (!owners.has(chunk)) {
+        this.#owners.delete(chunk);
+        this.#records.get(chunk)!.owned = undefined;
+        this.#rowsOf(chunk).removeAttribute(OWNS);
+
+        if (chunk.isConnected) {
+          this.#dropEmpty(chunk);
+        }
+      }
+    });
+
+    owners.forEach((ids, chunk) => {
+      const record = this.#records.get(chunk)!;
+      const owned = ids.join(' ');
+
+      if (record.owned !== owned) {
+        record.owned = owned;
+        this.#rowsOf(chunk).setAttribute(OWNS, owned);
+      }
+
+      this.#owners.add(chunk);
+    });
   }
 
   /**
@@ -338,7 +540,7 @@ export class HuskBoxes {
     const groupIndex = huskGroupOf(chunkIndex, sizes.groupChunks);
     const edgeGroup = (atEnd ? cell.lastElementChild : cell.firstElementChild) as HTMLElement | null;
     const edgeChunk = (atEnd ? edgeGroup?.lastElementChild : edgeGroup?.firstElementChild) as HTMLElement | null;
-    let chunk = edgeChunk ?? null;
+    let chunk = atEnd ? this.#chunkAtEnd(cell, chunkIndex) : (edgeChunk ?? null);
 
     if (chunk === null || this.#records.get(chunk)!.index !== chunkIndex) {
       let group = edgeGroup;
@@ -419,6 +621,8 @@ export class HuskBoxes {
       }
     });
     this.#runs.clear();
+    this.#owners.clear();
+    this.#ownedRows.forEach((id, TR) => this.#releaseRowId(TR, id));
     this.#heights = new WeakMap();
   }
 
@@ -553,7 +757,7 @@ export class HuskBoxes {
    * @param {HTMLElement} chunk The chunk box.
    */
   #dropEmpty(chunk: HTMLElement) {
-    if (this.#rowsOf(chunk).firstElementChild !== null) {
+    if (this.#rowsOf(chunk).firstElementChild !== null || this.#records.get(chunk)!.owned !== undefined) {
       return;
     }
 

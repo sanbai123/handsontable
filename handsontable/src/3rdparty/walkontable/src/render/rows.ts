@@ -645,6 +645,7 @@ export class RowsRenderer extends BaseRenderer {
 
     this.table.keptRowsFrom = keepsRows ? plan.staying.from - nextOffset : 0;
     this.table.keptRowsTo = keepsRows ? plan.staying.to - nextOffset + 1 : 0;
+    this.#huskBoxes.ownBandRows(held.rows.slice(nextOffset - held.start, nextEnd + 1 - held.start), nextOffset);
 
     return true;
   }
