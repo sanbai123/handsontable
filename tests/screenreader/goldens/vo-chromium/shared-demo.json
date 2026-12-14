@@ -6,7 +6,7 @@
     "screenReader": "VoiceOver (macOS 26.7.3)",
     "browser": "chromium 151.0.7922.34",
     "platform": "darwin 25.6.0",
-    "at": "2026-12-14T12:16:54.142Z"
+    "at": "2026-12-14T17:13:16.588Z"
   },
   "steps": {
     "arrow-right-past-hidden": "sell date 1 1 20 column 3 row 1 tagcat 1 1 1 20 unchecked 10 0 1 00 1000000 united kingdom",

@@ -6,7 +6,7 @@
     "screenReader": "VoiceOver (macOS 26.7.3)",
     "browser": "chromium 151.0.7922.34",
     "platform": "darwin 25.6.0",
-    "at": "2026-12-14T12:01:03.019Z"
+    "at": "2026-12-14T17:00:58.471Z"
   },
   "steps": {
     "arrow-left-row-checkbox": "select row 1 column 2 row 1 select row 1 a1 b1 c1",

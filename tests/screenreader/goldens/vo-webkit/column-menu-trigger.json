@@ -6,7 +6,7 @@
     "screenReader": "VoiceOver (macOS 26.7.3)",
     "browser": "webkit 26.5",
     "platform": "darwin 25.6.0",
-    "at": "2026-12-14T10:31:04.515Z"
+    "at": "2026-12-14T15:49:07.086Z"
   },
   "steps": {
     "up-to-header": "age menu pop up",
@@ -16,6 +16,6 @@
     "read-next-header": "age column 3 of 4 menu pop up",
     "read-next-past-button": "city column 4 of 4 menu pop up",
     "read-previous-back": "age column 3 of 4 menu pop up",
-    "activate-header": "age button selected column age selected"
+    "activate-header": "column age selected"
   }
 }

@@ -6,7 +6,7 @@
     "screenReader": "VoiceOver (macOS 26.7.3)",
     "browser": "webkit 26.5",
     "platform": "darwin 25.6.0",
-    "at": "2026-12-14T11:04:21.048Z"
+    "at": "2026-12-14T16:13:07.250Z"
   },
   "steps": {
     "tab-loading-overlay": "loading data please wait website group busy group",

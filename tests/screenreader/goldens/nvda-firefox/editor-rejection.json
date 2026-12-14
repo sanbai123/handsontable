@@ -6,7 +6,7 @@
     "screenReader": "NVDA 0.2.1-2026.2",
     "browser": "firefox 153.0",
     "platform": "win32 10.0.26100",
-    "at": "2026-12-14T10:13:37.004Z"
+    "at": "2026-12-14T15:35:18.151Z"
   },
   "steps": {
     "open-editor": "code row 1 edit multi line ab",
