@@ -6,7 +6,7 @@
     "screenReader": "VoiceOver (macOS 26.7.3)",
     "browser": "chromium 151.0.7922.34",
     "platform": "darwin 25.6.0",
-    "at": "2026-12-14T16:56:31.919Z"
+    "at": "2026-12-15T10:48:33.086Z"
   },
   "steps": {
     "open-editor": "search options for a row 1 search search text field select options for a row 1 group",

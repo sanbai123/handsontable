@@ -6,7 +6,7 @@
     "screenReader": "VoiceOver (macOS 26.7.3)",
     "browser": "webkit 26.5",
     "platform": "darwin 25.6.0",
-    "at": "2026-12-14T15:33:08.423Z"
+    "at": "2026-12-15T09:22:02.298Z"
   },
   "steps": {
     "tab-into-grid": "alpha a1 table 4 columns 6 rows",

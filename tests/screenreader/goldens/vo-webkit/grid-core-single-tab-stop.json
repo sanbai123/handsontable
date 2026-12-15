@@ -6,7 +6,7 @@
     "screenReader": "VoiceOver (macOS 26.7.3)",
     "browser": "webkit 26.5",
     "platform": "darwin 25.6.0",
-    "at": "2026-12-14T15:35:56.018Z"
+    "at": "2026-12-15T09:25:47.051Z"
   },
   "steps": {
     "tab-out-forward": "after the grid button",

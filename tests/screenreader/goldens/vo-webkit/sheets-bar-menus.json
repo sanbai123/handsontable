@@ -6,7 +6,7 @@
     "screenReader": "VoiceOver (macOS 26.7.3)",
     "browser": "webkit 26.5",
     "platform": "darwin 25.6.0",
-    "at": "2026-12-14T16:00:27.874Z"
+    "at": "2026-12-15T09:47:36.598Z"
   },
   "steps": {
     "tab-add-sheet": "add sheet button",

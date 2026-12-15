@@ -6,7 +6,7 @@
     "screenReader": "VoiceOver (macOS 26.7.3)",
     "browser": "webkit 26.5",
     "platform": "darwin 25.6.0",
-    "at": "2026-12-14T16:17:20.628Z"
+    "at": "2026-12-15T10:05:33.136Z"
   },
   "steps": {
     "tab-to-sales": "link sales handsontable com",
