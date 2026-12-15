@@ -1,4 +1,5 @@
 ---
+menuTagVersion: "19.0"
 type: how-to
 title: Row parent-child
 metaTitle: Row parent-child | Handsontable DataGrid for JavaScript
@@ -485,6 +486,54 @@ You have two ways to give the labels room:
   [`autoRowHeaderSize`](@/api/options.md#autorowheadersize) to `true`. It measures the headers as they
   are rendered, so the indentation and the button are counted, and it sizes the column to the longest
   label.
+
+The example below labels a project plan with outline numbers (`1`, `1.1`, `1.1.1`), which get longer
+with each level. `rowHeaderWidth` gives them room. The labels are an array in the order the rows appear
+in the tree, and [`bindRowsWithHeaders`](@/api/options.md#bindrowswithheaders) keeps each label with
+its row when you collapse a parent.
+
+::: only-for javascript
+
+::: example #example4 --js 1 --ts 2
+
+@[code](@/content/guides/rows/row-parent-child/javascript/example4.js)
+@[code](@/content/guides/rows/row-parent-child/javascript/example4.ts)
+
+:::
+
+:::
+
+::: only-for react
+
+::: example #example4 :react --js 1 --ts 2
+
+@[code](@/content/guides/rows/row-parent-child/react/example4.jsx)
+@[code](@/content/guides/rows/row-parent-child/react/example4.tsx)
+
+:::
+
+:::
+
+::: only-for angular
+
+::: example #example4 :angular --ts 1 --html 2
+
+@[code](@/content/guides/rows/row-parent-child/angular/example4.ts)
+@[code](@/content/guides/rows/row-parent-child/angular/example4.html)
+
+:::
+
+:::
+
+::: only-for vue
+
+::: example #example4 :vue3
+
+@[code](@/content/guides/rows/row-parent-child/vue/example4.vue)
+
+:::
+
+:::
 
 ## Accessibility
 

@@ -1,4 +1,4 @@
-import { A11Y_HIDDEN, A11Y_OWNS } from '../../../../helpers/a11y';
+import { A11Y_HIDDEN, A11Y_OWNS, cancelOwnedElementsRebuild, rebuildOwnedElements } from '../../../../helpers/a11y';
 import {
   CLONE_BOTTOM,
   CLONE_BOTTOM_INLINE_END_CORNER,
@@ -282,6 +282,7 @@ interface OwnedCells {
  */
 function dropOwned(row: Element): void {
   if (ownedByRow.delete(row)) {
+    cancelOwnedElementsRebuild(row);
     row.removeAttribute(OWNS);
   }
 }
@@ -663,9 +664,10 @@ function readBandRow(tables: Array<Map<number, RowSlice> | undefined>, leading: 
   let takesCells = false;
   let wasAttached = false;
 
-  // The tables stand in reading order, so their order is the column order whichever of them leads. The
-  // row's own cells are listed too: WebKit drops the natural children of a row that owns others
-  // (measured in WebKit 18.2), and a full list reads the same in Chromium and Firefox.
+  // The tables are walked in the `BAND_TABLES` order, which is the column order whichever table leads (the
+  // start clone's cells come before the main table's). The row's own cells are listed too: WebKit drops the
+  // natural children of a row that owns others (measured in WebKit 18.2), and a full list reads the same in
+  // Chromium and Firefox.
   for (let index = 0; index < tables.length; index++) {
     const slice = tables[index]?.get(gridRow);
 
@@ -777,9 +779,16 @@ function writeOwned(row: Element, others: Element[][], guid: string, rewrite = f
 
   ownedByRow.set(row, { cells, ids });
 
+  const current = row.getAttribute(OWNS);
+
   // A renderer that writes its own id on every paint changes the ids back and forth, not the list.
-  if (row.getAttribute(OWNS) !== owned) {
+  if (current !== owned) {
     row.setAttribute(OWNS, owned);
+
+    // A list that only grew at its end keeps its order in every engine.
+    if (current !== null && !owned.startsWith(`${current} `)) {
+      rebuildOwnedElements(row);
+    }
 
   } else if (rewrite) {
     row.removeAttribute(OWNS);

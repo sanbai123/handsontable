@@ -203,6 +203,44 @@ seam) and its own fill handle and mobile bottom handle.
   extent - `undefined`/`null` fail it, so does a partial 3-element result. Read `blockExtent[2]`/`[3]`
   only after that check passes.
 
+**An edge on a freeze line spans the block, not its first cell.** `Border#drawFrozenBoundaryEdge` re-draws
+a selection edge that lies on a freeze line inside the frozen overlay that owns it. It gets the same single
+coordinate, so it resolves the bottom-end corner past the block first (`Border#getBlockEndCorner`, the
+`'meta'` source, which is never clamped to the overlay being drawn) and every branch reads it: the spans of
+the start-line and end-line edges, and the bottom and end freeze-line tests. Read from the first cell, the
+edge was one row tall on the `fixedColumnsStart` line (the master hides its own copy there, so the rest of
+the side had no edge), one column wide on the `fixedRowsTop` line, missing on the `fixedRowsBottom` line for
+a block ending on it and drawn through the block for one whose first row ends on it, and one row tall on the
+`fixedColumnsEnd` line. The hides in `paint()` read the same corner: a block that starts in a frozen column
+and runs past `fixedColumnsStart` is not "all in frozen columns", so the master keeps its half of the top
+edge on the `fixedRowsTop` line, and the bottom-line hide tests the block's last row. The corner is extended
+only for a box of one coordinate, which is how a merged cell arrives (the call sites read it from the
+unclamped corners). A cell range is already grown over whole merges, and a header selection is never grown
+(it can cut a merge, MergeCells R4, also one rooted on its own first cell, as a row selection with no row
+headers starts on column 0):
+extending its bottom-end cell's block moved `selectRows()` past the `fixedRowsBottom` line, and the bottom clone
+stopped drawing its edge there. The end-line test read the block for any range before, so a `selectColumns()`
+cut by a block running into the end band drew no edge on the `fixedColumnsEnd` line either; it does now. The
+lookup is one `onModifyGetCellCoords` call (a hook run plus two index
+translations, no layout, about 50 ns). `drawFrozenBoundaryEdge` makes it once an edge lies on a line or the
+overlay is a bottom or end one; the bottom-line hide in `paint()` makes it on the master and the inline-start
+overlay on every paint while `fixedRowsBottom` is set; the top clones make it only for an edge on a line. A custom border keeps its own row (no frozen overlay
+draws a copy of it, so a bottom-line rule read for the block's last row would hide an edge nothing redraws);
+its column follows the block, as the end-line test always read it. The fill handle and the mobile bottom
+handle ask the same corner: `paint()` lifts the handle off the bottom or end line (`isCornerLiftedAtBlockEnd`,
+`isCornerLiftedAtInlineEnd`, `getCornerScrollbarShift`) and `updateMultipleSelectionHandlesPosition` pulls the
+mobile handle inside (`isBottomHandleOccludedByClone`, `isBottomHandleOccludedByInlineEndClone`) for the
+block's last row and column, kept to the part of the block the overlay shows (`Border#getRenderedBlockEndCorner`:
+the table's last rendered track and, on an axis the overlay scrolls, the master's last partially visible one,
+because MergeCells without `virtualized` renders the whole block). Read from the first cell, a block ending on
+the line kept its handle half under the frozen pane, its center the clone's, and so did a block ending on the
+grid's last row. Read unclamped, a block reaching the last row with its end scrolled out counted as ending on
+that row, and its handle, whose cell ends off screen, was pulled to the viewport's edge. Pinned by the
+"selection of a merged cell with an edge on a freeze line" block of
+`tests/e2e/merge-cells-frozen-selection.spec.ts`. The outline hit test cannot see the `fixedRowsTop` case,
+because the master's own copy reaches the line, so that case measures the top overlay's edge
+(`SelectionFeaturesPage#hasHorizontalEdgeAcrossBlockIn`).
+
 A block crossing the `fixedRowsBottom` line is covered since DEV-176, by the same rules. The bottom
 clone never holds the block's origin, so MergeCells gives the span to the clone's FIRST rendered row instead
 of hiding every covered cell, which slid the rest of the row one column to the inline start. The lookup half
@@ -331,7 +369,10 @@ The "edge on a freeze line" rules (`isFrozenBoundaryEdge`, `isEdgeOnStartFreezeL
 
 - `isEdgeOnStartFreezeLine` is false for a custom border on both axes, so the edge takes the 1px shift off the overlay's last pixel like any other custom border. `appear` hides the start edge by index only when the border is not a custom one (the row-axis hide goes through `isEdgeOnStartFreezeLine`, so it follows the same rule). The two checks are written apart, so keep them in step.
 - On the row axis the same gap hid the top edge of the first row after the frozen rows: the top overlay (z-index 160) covers the line pixel in a scrollable column, and in a frozen column both the master and the `inline_start` clone hid it, so nothing drew it.
-- A new freeze-line rule must say whether a custom border takes part. The "Border ownership" rules below describe the selection. Pinned by `test/unit/selection/border/frozenStartBoundary.unit.ts` and the "edges on the first track after the frozen ones" block of `tests/e2e/customBorders.spec.ts`, which reads pixels (`CustomBordersLabPage#edgePixelCount`) because the clone holder answers a hit test over the cell.
+- On the two end lines the edge moves back by `ceil(width / 2)`, not by 1px. `paint()` centers an edge on its gridline (`bottomDelta`, `endDelta`), so that many pixels of it lie on and past the line, under the clone's first pixel row or column, and a 1px shift left a 1px edge hidden whole and showed a 3px one as 2px. `measure()` shortens the box by it, only when that edge is drawn (a cell whose edge on that side is hidden, inside a range that runs on into the frozen tracks, keeps its box, or its other edges would stop short of the clone) and is the block's own in this overlay (an overlay that renders part of a merged block crossing a freeze line hides the edge inside the block, `interiorEdges`, and keeps its box, or its side edges would stop short of that seam), and tests the block's last row and column for a merged cell (`Border#getCustomBorderEdgeCorner`), for the bottom row (`Border#isCustomBottomEdgeUnderBottomClone`) and the end column (`isFrozenEndBoundaryEdge` or `isEdgeOnEndFreezeLine`, gated on `getFreezeLineOverlap()` so a band that covers every column changes nothing). A row of the top band is never under the bottom clone: the top overlays (z-index 160) draw it above the clone (130), also where the two bands meet. A column of the start band is: the inline-end clones paint over the inline-start ones (both 120, later in the DOM), so the last start column's edge moves too where the start and end bands meet. Both cover the last scrollable track at any scroll position as well as a lined-up one: the snapshot does not read the last scrollable column as lined up when nothing scrolls (the band's first column is partly visible), and the last scrollable row was never part of `isRowLinedUpWithBottomFreezeLine`.
+- The bottom row has a third shape, for a scrollable row before the last one only (a row of the bottom band is the clone's own): no column header, where a bottom snap leaves the row calculators counting the grid's first-row pixel of the next row (limit (1) in "Border ownership"; with AutoRowSize too, because there the pixel is in the measured row heights). `PartiallyVisibleRowsCalculationType` records how much of its last row the viewport shows (`endRowVisibleHeight`), the draw snapshot carries it (`Overlays#selectionVisibleRange.lastPartialRowVisibleHeight`), and the predicate counts a row as lined up when the next one shows no more than that pixel (`getHiderHeightCompensation()`, or 1 where `heightsCarryFirstRowPixel()` says AutoRowSize carries it), plus half a pixel. A selection keeps limit (1); only the custom border reads that shape.
+- The bottom-line hide in `paint()` (`hidesBottomCopy`, the master and the `inline_start` clone) skips a custom border, as the start-line hide does: the `inline_start` clone's copy is the only one over a frozen start column, and nothing redraws it.
+- A new freeze-line rule must say whether a custom border takes part. The "Border ownership" rules below describe the selection. Pinned by `test/unit/selection/border/frozenStartBoundary.unit.ts` and the "edges on the first track after the frozen ones", "bottom edge on the fixedRowsBottom line" and "inline-end edge on the fixedColumnsEnd line" blocks of `tests/e2e/customBorders.spec.ts`, which reads pixels (`CustomBordersLabPage#edgePixelCount`) because the clone holder answers a hit test over the cell. The freeze-line blocks read through `CustomBordersLabPage#freezeLineEdgePixelCount` and `#freezeLineCrossingEdgePixelCount`; the bottom predicate is also pinned by `test/unit/selection/border/frozenBottomLine.unit.ts`, the end predicate and the merged-block corner by `test/unit/selection/border/customBorderFreezeLine.unit.ts`. A control that an edge off the line stays put reads the edge's pixel offsets (`CustomBordersLabPage#edgePixelOffsets`), not its count: the 8px strip holds a moved edge whole.
 
 ## The master table must remain a stacking context below overlay clones
 
@@ -1200,7 +1241,7 @@ Consequences worth knowing:
   header alone brings the double line back for AutoRowSize without column headers. For a lined-up row the
   bottom clone and its corners draw the selection's line pixel, the fill handle and the mobile bottom handle
   are pulled inside the cell as on the last scrollable row, and a custom border, which no frozen overlay draws,
-  ends 1px higher. The clone is always 1px taller than counted, whether or not the first bottom row has a height
+  ends above the clone (see "A custom border has no copy in the frozen overlays"). The clone is always 1px taller than counted, whether or not the first bottom row has a height
   of its own. A row without one gets the pixel from the default height (counted without the top border, drawn
   with it). A row with one (`rowHeights`, `minRowHeights`, ManualRowResize, a recorded content height) would
   hold the border inside that height, so a lined-up row ended at the clone's top edge with both borders
@@ -1220,9 +1261,10 @@ Consequences worth knowing:
   drawn on the row's own gridline, as for any row. An AutoRowSize plugin turned on through `updateSettings()`
   used to put every grid in that state: the host read `externalRowCalculator` only when it built the engine, so
   the engine kept measuring and recorded the clone's first row with its border (`syncExternalRowCalculator()`
-  in `tableView.ts`, see `src/plugins/autoRowSize/AGENTS.md`). Two limits. (1) Where the nudge is kept (no
-  column header, AutoRowSize off), the row below is one pixel inside the calculators' viewport, so the snapshot
-  does not report the row as lined up. The line is one border high there, but the selection is drawn as for any
+  in `tableView.ts`, see `src/plugins/autoRowSize/AGENTS.md`). Two limits. (1) Without a column header, the row below is
+  one pixel inside the calculators' viewport, so the snapshot does not report the row as lined up. With
+  AutoRowSize off that pixel is the nudge; with it on the nudge is dropped, but the measured row heights carry
+  the first-row pixel instead (`heightsCarryFirstRowPixel()`), and a bottom snap leaves the same shape. The line is one border high there, but the selection is drawn as for any
   row and the fill handle is partly under the bottom rows, as it was before the bottom freeze line rule. (2) The nudge cannot tell a first
   row with a height of its own from one without: `getHiderHeightCompensation()` reads settings only, and the
   hider and the layout prediction read the same helper, so it cannot be changed for the scroll target alone.
@@ -2201,13 +2243,13 @@ of the `scroll-down` performance scenario by about 13% (DEV-4105):
   role is removed when a section is drawn with no rows, and only a `rowgroup` role is removed: a role another
   module wrote on such a section stays. "Holds rows" means rows with a cell that stand for grid rows: in a grid
   that joins its tables into one tree, only the rows `isGridRowOfTable` names (see "The grid is one tree of
-  rows" below), so the inline-start clone's TBODY holds rows with cells and is still no `rowgroup` while a
-  column stands between the frozen ones. A side clone that is turned off
-  (`rowHeaders: false`, `fixedColumnsStart` or `fixedColumnsEnd` back to 0) is drawn one last time with the
-  master's rows and none of its columns, and is never drawn again, so its rows stayed in the tree as rows with
-  nothing in them; both renderers therefore key the section's role and each row's `row` role and
-  `aria-rowindex` (`dropRowRole`) on `columnsToRender + rowHeadersCount > 0`. Pinned by `test/unit/renderer/rowGroupRole.unit.ts` and
-  `tests/e2e/rowgroup-roles.spec.ts`.
+  rows" below). With a column between the frozen ones that is the master's TBODY (with or without row headers),
+  and the inline-start clone's TBODY holds rows with cells and is still no `rowgroup`. A
+  side clone that is turned off (`rowHeaders: false`, `fixedColumnsStart` or `fixedColumnsEnd` back to 0) is
+  drawn one last time with the master's rows and none of its columns, and is never drawn again, so its rows
+  stayed in the tree as rows with nothing in them; both renderers therefore key the section's role and each
+  row's `row` role and `aria-rowindex` (`dropRowRole`) on `columnsToRender + rowHeadersCount > 0`. Pinned by
+  `test/unit/renderer/rowGroupRole.unit.ts` and `tests/e2e/rowgroup-roles.spec.ts`.
 - **The clones of the top band stand before the master table in the DOM** (`Overlay#insertClone` in
   `overlay/regions/_base.ts`, DEV-3652): start corner, top clone, end corner, master, then every other clone.
   The accessibility tree follows the DOM order, so a screen reader meets the column headers and the frozen
@@ -2235,8 +2277,9 @@ of the `scroll-down` performance scenario by about 13% (DEV-4105):
     NVDA, it then loses the row header's row and reads the body out of order.
     `render/rows.ts` and `render/columnHeaderRows.ts` give only that row the `row` role and its index, and
     only a section that holds such a row is a `rowgroup`. That row takes the cells the other tables own
-    (`aria-owns`). A row that takes cells lists every exposed cell of the grid row in column order (row
-    headers, frozen start columns, the columns between, frozen end columns), its own included: WebKit 18.2 drops the natural children of a row that owns others, and a list without them read 10
+    (`aria-owns`). A row that takes cells lists every exposed cell of the grid row in column order (the
+    `BAND_TABLES` order, so the start clone's cells come before the leading master row's own), its own cells
+    included: WebKit 18.2 drops the natural children of a row that owns others, and a list without them read 10
     of 13 cells there. A row that takes none has no list, and its cells get no id.
   Rules that come with it:
   - **`reconcileAriaTree` is the only writer of `aria-hidden` and of a row's `aria-owns`, and it runs after
@@ -2288,6 +2331,17 @@ of the `scroll-down` performance scenario by about 13% (DEV-4105):
     every copy of a cell, the copies share its id, and `aria-owns` would resolve it to the first in the
     document, the master's hidden copy. A later copy gets the pass's own id instead. Row elements that rotate
     together keep their pairing, so a vertical scroll rewrites no list.
+  - **WebKit keeps the order of a list that changed in place, so such a list is taken off for a frame.** A
+    cell added in front of the ones a row already owned (a row header column turned on at run time, as
+    `rowSelection` through `updateSettings()` does) went to the end of the row, and a cell whose accessibility
+    object was rebuilt (`rebuildAccessibilityObject`, the in-place announcement of a toggled row checkbox) did
+    too, so VoiceOver read "A1 column 1" for the first cell after two row headers (measured with VoiceOver in
+    WebKit 26.5). Writing the list again in the same task changes nothing: WebKit handles only its last value.
+    `rebuildOwnedElements` (`helpers/a11y.ts`) takes the list off in the next frame and writes it back in the
+    frame after; `writeOwned` asks for it when a list changed other than at its end (an appended column keeps
+    its order), `rebuildAccessibilityObject` for the row that owns the rebuilt element, and `dropOwned`
+    cancels it. A test that reads `aria-owns` right after such a change reads the new list; one that polls
+    across frames can see it missing for one frame.
   - **A draw that changed nothing costs a compare per row.** Each row keeps the cells it was given and the ids
     they were listed under (`ownedByRow`), so the pass compares elements and ids and builds a list only on a
     mismatch; and a cell's `style` is read only when it has
@@ -2803,9 +2857,10 @@ the range `[total - N, total)`, queried through `table/rangeQuery/stickyColumnsE
     Narrowing the edge off the covered pixel instead leaves a gray line beside a blue edge. Two exceptions. A
     `customBorders` edge has no copy in the clones (the selection manager draws a custom border only where its
     cell is rendered), so it is the one that moves off the covered pixel, as it does on the start and top lines
-    (`Border#isCustomBorder`). And a selected merged cell reaches the border as its first cell only, so the end
-    column is the block's (`Border#getBlockEndColumn`): a block that starts on the lined-up column and runs into
-    the band does not end there, and the end clones must draw its outline and fill handle as usual.
+    (`Border#isCustomBorder`), by `ceil(width / 2)`, on the last scrollable column too (see "A custom border has
+    no copy in the frozen overlays"). And a selected merged cell reaches the border as its first cell only, so the end
+    column is the block's (`Border#getBlockEndCorner`): a block that starts on the lined-up column and runs into
+    the band does not end there (for a merged cell only, not a range that cuts a block), and the end clones must draw its outline and fill handle as usual.
   - The pointer on the line pixel hits the end clone's first cell, not the column before it.
   - An open editor on the column before the band ends right before the line, because
     `BaseEditor#getEditedCellRect` keeps the overlap out of its `maxWidth`; reaching 1px under the clone hid half

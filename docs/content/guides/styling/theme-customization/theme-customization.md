@@ -24,7 +24,6 @@ vue:
   metaTitle: Theme customization | Handsontable DataGrid for Vue
 searchCategory: Guides
 category: Styling
-menuTag: updated
 ---
 Customize Handsontable DataGrid's appearance using the Theme API, Figma Theme Generator, CSS variables, or the visual Theme Builder.
 
@@ -168,6 +167,10 @@ myTheme.params({
   },
 });
 ```
+
+A value that contains `tokens.`, `colors.`, `sizing.`, or `density.` is read as a path to another theme variable, such as `colors.primary.500`. Any other value reaches the stylesheet as you write it.
+
+For example, you can use an uppercase hex color like `#0F6CBD`, or reference your own CSS variable with `var()` in any casing, like `var(--colorNeutralBackground1)`.
 
 ### Theme API example
 
