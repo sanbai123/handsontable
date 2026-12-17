@@ -1,4 +1,4 @@
-// sync 2
+// sync 3
 import fs from "node:fs";
 import { execSync } from "node:child_process";
 
