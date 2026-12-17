@@ -41,7 +41,6 @@ on:
   workflow_run:
     workflows: ['Develop']
     types: [completed]
-    branches: [develop]
 
 env:
   RELEASE_BRANCH_PREFIX: 'release/'
